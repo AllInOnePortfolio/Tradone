@@ -50,7 +50,12 @@ const Vault = (() => {
     avanzaSnapshot: null,
     paypalSnapshot: null,
     avanzaSession: null,
-    paypalSession: null
+    paypalSession: null,
+    // Live bank connections via Enable Banking — each one's session ID,
+    // consent expiry, bank name/country, and its accounts (uid, masked
+    // number, last balance, fetched transactions). Kept only here, in the
+    // encrypted vault; the relay stores none of it.
+    bankConnections: []
   };
 
   // Mirrors the bounds the old server's sanitizeTrades (server.js:76-92)

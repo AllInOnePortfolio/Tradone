@@ -25,8 +25,15 @@ app.set('trust proxy', 1);
 
 // Logs only method + route + status code — never request/response bodies,
 // upstream payloads, or any part of a credential/session.
+// Uses the route *pattern* (e.g. /api/eb/accounts/:uid/balances), never the
+// actual URL, so account uids/session IDs in a path don't reach the log; if
+// no route matched yet (rate limiter, 503 guard), any ID-looking or long
+// path segment is masked instead.
 function logStatus(req, status) {
-  const line = `${req.method} ${req.path} -> ${status}`;
+  const route = req.route
+    ? `${req.baseUrl}${req.route.path}`
+    : req.path.split('/').map((seg) => (seg.length > 20 ? ':id' : seg)).join('/');
+  const line = `${req.method} ${route} -> ${status}`;
   if (status >= 400) console.error(line); else console.log(line);
 }
 // Chrome's Private Network Access checks block a page's fetch to a loopback
@@ -41,15 +48,21 @@ app.use((req, res, next) => {
   }
   next();
 });
-// Only the deployed GitHub Pages front end and local dev may call this relay
-// from a browser. A disallowed origin just gets no CORS headers (the browser
-// then blocks the response) rather than an error.
-const ALLOWED_ORIGIN = 'https://allinoneportfolio.github.io';
-const LOCALHOST_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+// Only the deployed GitHub Pages front end and the local dev server
+// (dev-server.js, port 8080) may call this relay from a browser. A
+// disallowed origin just gets no CORS headers (the browser then blocks the
+// response) rather than an error. 127.0.0.1:8080 is the same dev server
+// reached by IP — app.js treats both hostnames as local.
+const ALLOWED_ORIGINS = new Set([
+  'https://allinoneportfolio.github.io',
+  'http://localhost:8080',
+  'http://127.0.0.1:8080'
+]);
 app.use(cors({
   origin(origin, callback) {
-    callback(null, !origin || origin === ALLOWED_ORIGIN || LOCALHOST_ORIGIN.test(origin));
-  }
+    callback(null, !origin || ALLOWED_ORIGINS.has(origin));
+  },
+  methods: ['GET', 'POST', 'DELETE']
 }));
 app.use(express.json({ limit: '2mb' }));
 
@@ -357,6 +370,349 @@ app.post('/api/paypal/balance', async (req, res) => {
     const msg = typeof err === 'string' ? err : (err.message || 'Failed to fetch PayPal balance.');
     logStatus(req, 502);
     res.status(502).json({ error: msg });
+  }
+});
+
+// ── Enable Banking (open banking, read-only account information) ────────────
+// PSD2 "account information" only: bank list, consent (auth) + session,
+// balances, transactions. There are deliberately NO payment routes here —
+// Enable Banking's /payments API is never called from this relay.
+//
+// Stateless like the rest of this relay: the session ID and account uids
+// Enable Banking hands back go straight to the caller, who keeps them in
+// their own encrypted vault (storage.js's bankConnections field) and sends
+// them back on each request. Nothing about a connection is stored here.
+//
+// Every call to Enable Banking is authorized with a short-lived JWT signed by
+// this application's private RSA key. The key comes from the environment
+// only — EB_PRIVATE_KEY (the PEM text itself, for Render) or
+// EB_PRIVATE_KEY_PATH (a .pem file kept outside the repo, for local use) —
+// and is never sent to the browser or committed anywhere.
+const EB_API_BASE = 'https://api.enablebanking.com';
+const EB_APP_ID = process.env.EB_APP_ID || '';
+const EB_MAX_CONSENT_SECONDS = 90 * 24 * 60 * 60;
+// Only these two front ends may receive a bank redirect — anything else is
+// refused, so a forged request can't send a user's consent code elsewhere.
+// Each must also be registered as an allowed redirect URL in the Enable
+// Banking Control Panel.
+const EB_REDIRECT_URLS = new Set([
+  'http://localhost:8080/',
+  'https://allinoneportfolio.github.io/Tradone/'
+]);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function loadEbPrivateKey() {
+  try {
+    let pem = process.env.EB_PRIVATE_KEY;
+    if (!pem && process.env.EB_PRIVATE_KEY_PATH) {
+      pem = require('fs').readFileSync(process.env.EB_PRIVATE_KEY_PATH, 'utf8');
+    }
+    if (!pem) return null;
+    // Render's env editor (and some shells) store a multi-line value with
+    // literal "\n" sequences — turn those back into real newlines.
+    if (!pem.includes('\n') && pem.includes('\\n')) pem = pem.replace(/\\n/g, '\n');
+    return crypto.createPrivateKey(pem);
+  } catch (err) {
+    console.error(`Enable Banking: could not load the private key (${err.code || err.name}).`);
+    return null;
+  }
+}
+const ebPrivateKey = loadEbPrivateKey();
+const ebConfigured = Boolean(EB_APP_ID && ebPrivateKey);
+if (!ebConfigured) {
+  // Not fatal — every other route keeps working; only /api/eb/* answers 503.
+  console.error(
+    'Enable Banking disabled: set EB_APP_ID plus either EB_PRIVATE_KEY_PATH (path to the .pem file) or EB_PRIVATE_KEY (its contents).'
+  );
+}
+
+// One JWT is reused until shortly before it expires — it identifies this
+// application (not any user), so sharing it across requests is safe.
+let ebJwtCache = { token: null, exp: 0 };
+function ebJwt() {
+  const now = Math.floor(Date.now() / 1000);
+  if (ebJwtCache.token && now < ebJwtCache.exp - 300) return ebJwtCache.token;
+  const b64url = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  const header = { typ: 'JWT', alg: 'RS256', kid: EB_APP_ID };
+  const payload = { iss: 'enablebanking.com', aud: 'api.enablebanking.com', iat: now, exp: now + 3600 };
+  const signingInput = `${b64url(header)}.${b64url(payload)}`;
+  const signature = crypto.sign('RSA-SHA256', Buffer.from(signingInput), ebPrivateKey).toString('base64url');
+  ebJwtCache = { token: `${signingInput}.${signature}`, exp: payload.exp };
+  return ebJwtCache.token;
+}
+
+class EbError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+// Error codes meaning "this consent is over" — the user has to reconnect.
+const EB_DEAD_SESSION_CODES = new Set([
+  'EXPIRED_SESSION', 'REVOKED_SESSION', 'CLOSED_SESSION', 'SESSION_DOES_NOT_EXIST', 'WRONG_SESSION_STATUS'
+]);
+// Error codes meaning this relay's own credentials (app ID / key) are wrong
+// — not something reconnecting a bank would fix.
+const EB_APP_AUTH_CODES = new Set(['UNAUTHORIZED_ACCESS', 'AUTHORIZATION_NOT_PROVIDED']);
+
+// psuHeaders: the user's IP/user agent, sent on account-data calls the user
+// triggered themselves. PSD2 treats a request carrying these as "user
+// present", which banks don't count against the 4-per-day cap on background
+// access (and some banks require them outright).
+async function ebRequest(method, path, { body, query, psuHeaders } = {}) {
+  const url = new URL(`${EB_API_BASE}${path}`);
+  for (const [k, v] of Object.entries(query || {})) {
+    if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, v);
+  }
+  let res;
+  try {
+    res = await fetch(url, {
+      method,
+      headers: {
+        Authorization: `Bearer ${ebJwt()}`,
+        Accept: 'application/json',
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(psuHeaders || {})
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(30_000)
+    });
+  } catch (err) {
+    throw new EbError(504, 'TIMEOUT', 'Enable Banking did not respond in time.');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    // Only Enable Banking's generic message/code are passed on — never the
+    // `detail` field, which can echo bank-side data.
+    throw new EbError(res.status, data.error || null, data.message || `Enable Banking returned ${res.status}.`);
+  }
+  return data;
+}
+
+function ebPsuHeaders(req) {
+  const headers = {};
+  if (req.ip) headers['Psu-Ip-Address'] = req.ip.replace(/^::ffff:/, '');
+  const ua = req.get('user-agent');
+  if (ua) headers['Psu-User-Agent'] = ua.slice(0, 512);
+  return headers;
+}
+
+// Turns an EbError into the relay's response. `sessionExpired: true` tells
+// the page to show "Reconnect needed" instead of a generic error.
+function sendEbError(req, res, err) {
+  let status = err instanceof EbError ? err.status : 502;
+  let body;
+  if (err instanceof EbError && EB_APP_AUTH_CODES.has(err.code)) {
+    status = 502;
+    body = { error: 'The relay\'s Enable Banking credentials were rejected (check EB_APP_ID and the private key).' };
+  } else if (err instanceof EbError && (EB_DEAD_SESSION_CODES.has(err.code) || status === 401 || status === 403)) {
+    status = 401;
+    body = { error: 'This bank connection has expired or was revoked — reconnect it.', sessionExpired: true };
+  } else {
+    if (!(err instanceof EbError) || status < 400) status = 502;
+    body = { error: err.message || 'Enable Banking request failed.' };
+  }
+  logStatus(req, status);
+  res.status(status).json(body);
+}
+
+function maskAccountNumber(value) {
+  const s = String(value || '').replace(/\s+/g, '');
+  return s.length >= 4 ? `•••• ${s.slice(-4)}` : null;
+}
+
+// Every /api/eb route: rate-limited, and refused outright until configured.
+app.use('/api/eb/', limiter(60_000, 60), (req, res, next) => {
+  if (ebConfigured) return next();
+  logStatus(req, 503);
+  res.status(503).json({ error: 'Bank connections are not configured on this relay.' });
+});
+
+app.get('/api/eb/banks', async (req, res) => {
+  const country = String(req.query.country || '').toUpperCase();
+  if (!/^[A-Z]{2}$/.test(country)) {
+    logStatus(req, 400);
+    return res.status(400).json({ error: 'A two-letter country code is required.' });
+  }
+  try {
+    const data = await ebRequest('GET', '/aspsps', { query: { country, psu_type: 'personal', service: 'AIS' } });
+    const banks = (data.aspsps || [])
+      .filter((b) => !Array.isArray(b.psu_types) || b.psu_types.includes('personal'))
+      .map((b) => ({
+        name: b.name,
+        country: b.country,
+        logo: b.logo || null,
+        maxConsentSeconds: Number(b.maximum_consent_validity) || null,
+        beta: Boolean(b.beta)
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    logStatus(req, 200);
+    res.json({ banks });
+  } catch (err) {
+    sendEbError(req, res, err);
+  }
+});
+
+app.post('/api/eb/start', limiter(15 * 60_000, 20), async (req, res) => {
+  const { bank, country, redirectUrl, state, maxConsentSeconds } = req.body || {};
+  if (typeof bank !== 'string' || !bank || bank.length > 200 || !/^[A-Z]{2}$/.test(String(country || ''))) {
+    logStatus(req, 400);
+    return res.status(400).json({ error: 'Bank and country are required.' });
+  }
+  if (!EB_REDIRECT_URLS.has(redirectUrl)) {
+    logStatus(req, 400);
+    return res.status(400).json({ error: 'That redirect address is not allowed.' });
+  }
+  if (typeof state !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(state)) {
+    logStatus(req, 400);
+    return res.status(400).json({ error: 'Missing or malformed state.' });
+  }
+  // 90 days, or less if this bank caps consents shorter — asking for more
+  // than the bank allows makes Enable Banking reject the whole request.
+  const bankMax = Number(maxConsentSeconds);
+  const seconds = Number.isFinite(bankMax) && bankMax > 0 ? Math.min(EB_MAX_CONSENT_SECONDS, bankMax) : EB_MAX_CONSENT_SECONDS;
+  const validUntil = new Date(Date.now() + (seconds - 60) * 1000).toISOString();
+  try {
+    const data = await ebRequest('POST', '/auth', {
+      body: {
+        access: { valid_until: validUntil },
+        aspsp: { name: bank, country },
+        state,
+        redirect_url: redirectUrl,
+        psu_type: 'personal'
+      },
+      psuHeaders: ebPsuHeaders(req)
+    });
+    if (!data.url) throw new EbError(502, null, 'Enable Banking did not return a bank login address.');
+    logStatus(req, 200);
+    res.json({ url: data.url });
+  } catch (err) {
+    sendEbError(req, res, err);
+  }
+});
+
+app.post('/api/eb/session', limiter(15 * 60_000, 20), async (req, res) => {
+  const code = req.body?.code;
+  if (typeof code !== 'string' || !code || code.length > 512) {
+    logStatus(req, 400);
+    return res.status(400).json({ error: 'Missing authorization code.' });
+  }
+  try {
+    const data = await ebRequest('POST', '/sessions', { body: { code }, psuHeaders: ebPsuHeaders(req) });
+    const accounts = (data.accounts || []).map((a) => ({
+      uid: a.uid,
+      identificationHash: a.identification_hash || null,
+      name: a.name || a.details || a.product || null,
+      maskedNumber: maskAccountNumber(a.account_id?.iban || a.account_id?.other?.identification),
+      currency: a.currency || null
+    }));
+    logStatus(req, 200);
+    res.json({
+      sessionId: data.session_id,
+      validUntil: data.access?.valid_until || null,
+      bank: { name: data.aspsp?.name || null, country: data.aspsp?.country || null },
+      accounts
+    });
+  } catch (err) {
+    sendEbError(req, res, err);
+  }
+});
+
+// Closes the consent at Enable Banking (and, where the bank supports it, at
+// the bank itself) when the user presses Disconnect.
+app.delete('/api/eb/sessions/:sessionId', async (req, res) => {
+  if (!UUID_RE.test(req.params.sessionId)) {
+    logStatus(req, 400);
+    return res.status(400).json({ error: 'Invalid session.' });
+  }
+  try {
+    await ebRequest('DELETE', `/sessions/${req.params.sessionId}`, { psuHeaders: ebPsuHeaders(req) });
+    logStatus(req, 200);
+    res.json({ success: true });
+  } catch (err) {
+    sendEbError(req, res, err);
+  }
+});
+
+app.get('/api/eb/accounts/:uid/balances', async (req, res) => {
+  if (!UUID_RE.test(req.params.uid)) {
+    logStatus(req, 400);
+    return res.status(400).json({ error: 'Invalid account.' });
+  }
+  try {
+    const data = await ebRequest('GET', `/accounts/${req.params.uid}/balances`, { psuHeaders: ebPsuHeaders(req) });
+    const balances = (data.balances || []).map((b) => ({
+      type: b.balance_type || null,
+      name: b.name || null,
+      amount: Number(b.balance_amount?.amount),
+      currency: b.balance_amount?.currency || null,
+      referenceDate: b.reference_date || null
+    })).filter((b) => Number.isFinite(b.amount) && b.currency);
+    logStatus(req, 200);
+    res.json({ balances });
+  } catch (err) {
+    sendEbError(req, res, err);
+  }
+});
+
+// Follows continuation_key until the bank says there's nothing more. With no
+// date_from, asks for the longest history the bank allows ("longest"
+// strategy), falling back to the last 90 days if the bank rejects that.
+const EB_MAX_TRANSACTION_PAGES = 100;
+async function fetchAllEbTransactions(uid, dateFrom, psuHeaders) {
+  const fetchPages = async (query) => {
+    const all = [];
+    let continuationKey = null;
+    for (let page = 0; page < EB_MAX_TRANSACTION_PAGES; page++) {
+      const data = await ebRequest('GET', `/accounts/${uid}/transactions`, {
+        query: { ...query, continuation_key: continuationKey },
+        psuHeaders
+      });
+      all.push(...(data.transactions || []));
+      continuationKey = data.continuation_key || null;
+      if (!continuationKey) break;
+    }
+    return all;
+  };
+  if (dateFrom) return fetchPages({ date_from: dateFrom });
+  try {
+    return await fetchPages({ strategy: 'longest' });
+  } catch (err) {
+    if (!(err instanceof EbError) || err.status !== 422 && err.status !== 400) throw err;
+    const ninetyDaysAgo = new Date(Date.now() - 89 * 86_400_000).toISOString().slice(0, 10);
+    return fetchPages({ date_from: ninetyDaysAgo });
+  }
+}
+
+app.get('/api/eb/accounts/:uid/transactions', async (req, res) => {
+  const dateFrom = req.query.date_from ? String(req.query.date_from) : null;
+  if (!UUID_RE.test(req.params.uid) || (dateFrom && !/^\d{4}-\d{2}-\d{2}$/.test(dateFrom))) {
+    logStatus(req, 400);
+    return res.status(400).json({ error: 'Invalid account or date.' });
+  }
+  try {
+    const raw = await fetchAllEbTransactions(req.params.uid, dateFrom, ebPsuHeaders(req));
+    // Trimmed to what the page displays: date, description, signed amount.
+    const transactions = raw.map((t) => {
+      const amount = Number(t.transaction_amount?.amount);
+      const debit = t.credit_debit_indicator === 'DBIT';
+      const counterparty = debit ? t.creditor?.name : t.debtor?.name;
+      const remittance = Array.isArray(t.remittance_information) ? t.remittance_information.filter(Boolean).join(' ') : '';
+      return {
+        ref: t.entry_reference || t.transaction_id || null,
+        date: t.booking_date || t.value_date || t.transaction_date || null,
+        description: (remittance || counterparty || t.bank_transaction_code?.description || t.note || '').slice(0, 200),
+        amount: Number.isFinite(amount) ? (debit ? -Math.abs(amount) : Math.abs(amount)) : null,
+        currency: t.transaction_amount?.currency || null,
+        pending: t.status === 'PDNG'
+      };
+    }).filter((t) => t.date && t.amount !== null);
+    logStatus(req, 200);
+    res.json({ transactions });
+  } catch (err) {
+    sendEbError(req, res, err);
   }
 });
 

@@ -1429,6 +1429,7 @@ const newAccountType   = document.getElementById('new-account-type');
 const cryptoSubsection = document.getElementById('crypto-subsection');
 const brokerSubsection = document.getElementById('broker-subsection');
 const paypalSubsection = document.getElementById('paypal-subsection');
+const openbankSubsection = document.getElementById('openbank-subsection');
 const flatSubsection   = document.getElementById('flat-subsection');
 const flatAnnualReturnWrap = document.getElementById('flat-annual-return-wrap');
 const flatAnnualReturnNote = document.getElementById('flat-annual-return-note');
@@ -1452,7 +1453,10 @@ function updateAccountTypeView() {
   cryptoSubsection.style.display = value === 'crypto' ? '' : 'none';
   brokerSubsection.style.display = value === 'broker' ? '' : 'none';
   paypalSubsection.style.display = value === 'paypal' ? '' : 'none';
-  flatSubsection.style.display   = FLAT_ACCOUNT_TYPES.includes(value) ? '' : 'none';
+  openbankSubsection.style.display = value === 'openbank' ? '' : 'none';
+  // The bank list is only fetched once someone actually opens this panel.
+  if (value === 'openbank' && typeof ensureOpenbankBanksLoaded === 'function') ensureOpenbankBanksLoaded();
+  flatSubsection.style.display  = FLAT_ACCOUNT_TYPES.includes(value) ? '' : 'none';
   const showAnnualReturn = ANNUAL_RETURN_TYPES.includes(value);
   flatAnnualReturnWrap.style.display = showAnnualReturn ? '' : 'none';
   flatAnnualReturnNote.style.display = showAnnualReturn ? '' : 'none';
@@ -3853,6 +3857,16 @@ accountsList.addEventListener('click', (event) => {
     return;
   }
 
+  // Bank cards: "Refresh" re-fetches that connection; "Reconnect" (shown once
+  // its consent expired or was revoked) restarts the bank login for it.
+  const bankCardBtn = event.target.closest('.reconnect-btn[data-reconnect^="eb-"]');
+  if (bankCardBtn) {
+    const [action, connId] = bankCardBtn.dataset.reconnect.split(':');
+    if (action === 'eb-reconnect') reconnectBankConnection(connId);
+    else withLoading(() => refreshBankConnection(connId));
+    return;
+  }
+
   const paypalReconnectBtn = event.target.closest('.reconnect-btn[data-reconnect="paypal"]');
   if (paypalReconnectBtn) {
     newAccountType.value = 'paypal';
@@ -3866,6 +3880,11 @@ accountsList.addEventListener('click', (event) => {
 
   const removeBtn = event.target.closest('.remove-btn[data-id]');
   if (removeBtn) {
+    if (removeBtn.dataset.kind === 'live' && removeBtn.dataset.id.startsWith('eb-')) {
+      const conn = bankConnectionForCardId(removeBtn.dataset.id);
+      if (conn) disconnectBankConnection(conn.id);
+      return;
+    }
     if (removeBtn.dataset.kind === 'live') {
       liveAccounts = liveAccounts.filter((a) => a.id !== removeBtn.dataset.id);
       if (removeBtn.dataset.id === 'crypto-portfolio') {
@@ -4940,7 +4959,7 @@ function renderCard(spec) {
       <div class="account-card-footer">
         <span class="meta">${spec.footerNote || ''}</span>
         <span class="account-card-footer-actions">
-          ${spec.reconnectAction ? `<button class="link-btn reconnect-btn" data-reconnect="${spec.reconnectAction}" type="button" title="Refreshing Avanza data requires logging in again">${t('common.refresh')}</button>` : ''}
+          ${spec.reconnectAction ? `<button class="link-btn reconnect-btn" data-reconnect="${spec.reconnectAction}" type="button" title="${spec.reconnectTitle || 'Refreshing Avanza data requires logging in again'}">${spec.reconnectLabel || t('common.refresh')}</button>` : ''}
           ${spec.editId ? `
             <button class="edit-btn" data-edit-id="${spec.editId}" title="Edit this account">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -7193,6 +7212,504 @@ paypalDisconnectBtn.addEventListener('click', () => {
   });
 });
 
+// ── Bank connections (Enable Banking, read-only) ────────────────────────────
+// Real bank accounts via Enable Banking's PSD2 account-information API —
+// balances and transactions only, no payments. Flow: pick country → bank →
+// the relay asks Enable Banking for the bank's login URL → the browser goes
+// to the bank, the user approves there → the bank sends the browser back here
+// with ?code=…&state=… → after the vault is unlocked, the code is exchanged
+// (via the relay) for a session ID + account list, which go into the vault's
+// bankConnections field. Nothing is polled in the background: data is
+// fetched on unlock and when the user presses Refresh.
+//
+// Shape of one bankConnections entry:
+//   { id, sessionId, validUntil, bankName, country, maxConsentSeconds,
+//     status: 'active' | 'expired', lastError, updatedAt,
+//     accounts: [{ uid, key, name, maskedNumber, currency,
+//                  balance: {amount, currency, type} | null,
+//                  transactions: [{ref, date, description, amount, currency, pending}],
+//                  txFetchedThrough: 'YYYY-MM-DD' | null }] }
+
+// Every EU/EEA country — Enable Banking's coverage area. Names come from
+// the browser's own Intl data, so there's no hand-maintained name list.
+const OPENBANK_COUNTRIES = [
+  'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IS', 'IE',
+  'IT', 'LV', 'LI', 'LT', 'LU', 'MT', 'NL', 'NO', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE'
+];
+const OPENBANK_PENDING_KEY = 'tradone.openbankPending';
+// Re-fetch this many days before the last fetch on each refresh, so
+// transactions that were still pending then (and get booked later, often
+// with a different date) are picked up in their final form.
+const OPENBANK_TX_OVERLAP_DAYS = 7;
+const OPENBANK_MAX_TX_PER_ACCOUNT = 5000;
+const OPENBANK_TX_SHOWN = 50;
+
+const openbankForm          = document.getElementById('openbank-form');
+const openbankCountrySelect = document.getElementById('openbank-country');
+const openbankBankSelect    = document.getElementById('openbank-bank');
+const openbankStatus        = document.getElementById('openbank-status');
+const openbankConnectBtn    = document.getElementById('openbank-connect-btn');
+const openbankConnectionsEl = document.getElementById('openbank-connections');
+const openbankConnectionList = document.getElementById('openbank-connection-list');
+const openbankRefreshAllBtn = document.getElementById('openbank-refresh-all-btn');
+const addBankBtn            = document.getElementById('add-bank-btn');
+
+let bankConnections = [];
+// country → [{name, country, logo, maxConsentSeconds}] — cached for this
+// page load only, so switching countries back and forth doesn't refetch.
+const openbankBanksByCountry = new Map();
+let openbankBanksLoadedFor = null;
+
+// Bank names, account names and transaction descriptions all come from
+// outside (the bank), so they're escaped before going into any innerHTML.
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+{
+  let regionNames = null;
+  try { regionNames = new Intl.DisplayNames(['en'], { type: 'region' }); } catch {}
+  const options = OPENBANK_COUNTRIES
+    .map((code) => ({ code, name: regionNames?.of(code) || code }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  openbankCountrySelect.innerHTML = options
+    .map((c) => `<option value="${c.code}"${c.code === 'SE' ? ' selected' : ''}>${escapeHtml(c.name)}</option>`)
+    .join('');
+  enhanceSelect(openbankCountrySelect);
+  enhanceSelect(openbankBankSelect);
+}
+
+function setOpenbankStatus(text) {
+  openbankStatus.textContent = text || '';
+  openbankStatus.style.display = text ? '' : 'none';
+}
+
+// The exact address the bank should send the browser back to — this page,
+// without any query string or a trailing index.html. Must match one of the
+// relay's allowed redirect URLs (and the ones registered with Enable Banking).
+// Enable Banking production apps reject http://localhost redirect URLs, so
+// local dev uses the deployed GitHub Pages address instead.
+const OPENBANK_PROD_REDIRECT_URL = 'https://allinoneportfolio.github.io/Tradone/';
+function openbankRedirectUrl() {
+  if (['localhost', '127.0.0.1'].includes(location.hostname)) return OPENBANK_PROD_REDIRECT_URL;
+  return `${location.origin}${location.pathname.replace(/index\.html$/, '')}`;
+}
+
+function randomState() {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function ebFetch(path, options = {}) {
+  const res = await fetch(`${API_BASE}${path}`, { ...options, signal: AbortSignal.timeout(options.timeoutMs || 60_000) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status}).`);
+    err.sessionExpired = Boolean(data.sessionExpired);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+async function ensureOpenbankBanksLoaded() {
+  const country = openbankCountrySelect.value || 'SE';
+  if (openbankBanksLoadedFor === country) return;
+  openbankBanksLoadedFor = country;
+  openbankBankSelect.innerHTML = '<option value="">Loading banks…</option>';
+  refreshCustomSelect(openbankBankSelect);
+  openbankConnectBtn.disabled = true;
+  setOpenbankStatus('');
+  try {
+    if (!openbankBanksByCountry.has(country)) {
+      const data = await withLoading(() => ebFetch(`/api/eb/banks?country=${country}`));
+      openbankBanksByCountry.set(country, data.banks || []);
+    }
+    if (openbankCountrySelect.value !== country) return; // user switched again meanwhile
+    const banks = openbankBanksByCountry.get(country);
+    openbankBankSelect.innerHTML = banks.length
+      ? `<option value="">Choose your bank…</option>` +
+        banks.map((b, i) => `<option value="${i}">${escapeHtml(b.name)}${b.beta ? ' (beta)' : ''}</option>`).join('')
+      : '<option value="">No banks available for this country</option>';
+    openbankConnectBtn.disabled = !banks.length;
+  } catch (err) {
+    openbankBanksLoadedFor = null;
+    openbankBankSelect.innerHTML = '<option value="">Could not load banks</option>';
+    setOpenbankStatus(err.name === 'TimeoutError' ? 'Loading banks timed out — try again.' : err.message);
+  }
+  refreshCustomSelect(openbankBankSelect);
+}
+
+openbankCountrySelect.addEventListener('change', ensureOpenbankBanksLoaded);
+
+// Sends the browser to the bank's own login/consent page. The random state
+// is kept in sessionStorage (this tab only) so the return can be verified
+// as the answer to *this* request — see completeBankReturn.
+async function startBankLogin(bank, reconnectId = null) {
+  const state = randomState();
+  sessionStorage.setItem(OPENBANK_PENDING_KEY, JSON.stringify({
+    state,
+    reconnectId,
+    maxConsentSeconds: bank.maxConsentSeconds || null
+  }));
+  const data = await withLoading(() => ebFetch('/api/eb/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      bank: bank.name,
+      country: bank.country,
+      redirectUrl: openbankRedirectUrl(),
+      state,
+      maxConsentSeconds: bank.maxConsentSeconds || null
+    }),
+    timeoutMs: 30_000
+  }));
+  location.assign(data.url);
+}
+
+openbankForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const banks = openbankBanksByCountry.get(openbankCountrySelect.value) || [];
+  const bank = banks[Number(openbankBankSelect.value)];
+  if (openbankBankSelect.value === '' || !bank) {
+    setOpenbankStatus('Choose a bank first.');
+    return;
+  }
+  openbankConnectBtn.disabled = true;
+  setOpenbankStatus(`Opening ${bank.name}…`);
+  try {
+    await startBankLogin(bank);
+  } catch (err) {
+    sessionStorage.removeItem(OPENBANK_PENDING_KEY);
+    openbankConnectBtn.disabled = false;
+    setOpenbankStatus(`Could not start the bank login: ${err.message}`);
+  }
+});
+
+// Captured at page load, before anything can change the URL. The vault is
+// still locked at this point, so the exchange itself waits for
+// completeBankReturn (called from loadProfileAndRestore after unlock).
+const openbankReturnParams = (() => {
+  const params = new URLSearchParams(location.search);
+  if (!params.has('state') || !(params.has('code') || params.has('error'))) return null;
+  return {
+    code: params.get('code'),
+    state: params.get('state'),
+    error: params.get('error'),
+    errorDescription: params.get('error_description')
+  };
+})();
+
+function stripOpenbankParamsFromUrl() {
+  const url = new URL(location.href);
+  ['code', 'state', 'error', 'error_description'].forEach((k) => url.searchParams.delete(k));
+  history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
+let openbankReturnHandled = false;
+async function completeBankReturn() {
+  if (!openbankReturnParams || openbankReturnHandled) return;
+  openbankReturnHandled = true;
+
+  const pending = JSON.parse(sessionStorage.getItem(OPENBANK_PENDING_KEY) || 'null');
+  sessionStorage.removeItem(OPENBANK_PENDING_KEY);
+  const { code, state, error, errorDescription } = openbankReturnParams;
+
+  // Not the answer to a login this tab started (or a replayed/forged link)
+  // — refused without ever sending the code anywhere.
+  if (!pending || !state || pending.state !== state) {
+    stripOpenbankParamsFromUrl();
+    alert('That bank login could not be verified (it did not match a login started from this tab), so it was ignored. Please try connecting again.');
+    return;
+  }
+  if (error || !code) {
+    stripOpenbankParamsFromUrl();
+    alert(`The bank login was not completed${errorDescription ? `: ${errorDescription}` : '.'}`);
+    return;
+  }
+
+  try {
+    const data = await withLoading(() => ebFetch('/api/eb/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+      timeoutMs: 30_000
+    }));
+    const now = new Date().toISOString();
+    const freshAccounts = (data.accounts || []).map((a) => ({
+      uid: a.uid,
+      key: a.identificationHash || a.uid,
+      name: a.name,
+      maskedNumber: a.maskedNumber,
+      currency: a.currency,
+      balance: null,
+      transactions: [],
+      txFetchedThrough: null
+    }));
+
+    const existing = pending.reconnectId && bankConnections.find((c) => c.id === pending.reconnectId);
+    if (existing) {
+      // Reconnect: same connection, new session. Account uids change with
+      // every session, so accounts are matched by their stable
+      // identification hash to keep already-fetched transaction history.
+      existing.accounts = freshAccounts.map((fresh) => {
+        const old = existing.accounts.find((a) => a.key === fresh.key);
+        return old ? { ...old, uid: fresh.uid, name: fresh.name || old.name, maskedNumber: fresh.maskedNumber || old.maskedNumber } : fresh;
+      });
+      Object.assign(existing, {
+        sessionId: data.sessionId,
+        validUntil: data.validUntil,
+        status: 'active',
+        lastError: null,
+        updatedAt: now
+      });
+    } else {
+      bankConnections.push({
+        id: crypto.randomUUID(),
+        sessionId: data.sessionId,
+        validUntil: data.validUntil,
+        bankName: data.bank?.name || 'Bank',
+        country: data.bank?.country || '',
+        maxConsentSeconds: pending.maxConsentSeconds || null,
+        status: 'active',
+        lastError: null,
+        updatedAt: now,
+        accounts: freshAccounts
+      });
+    }
+    await syncProfileToServer();
+    refreshBankCards();
+    // The main refresh (in loadProfileAndRestore) runs right after this and
+    // fetches the first balances/transactions — while the bank's consent is
+    // freshest, which is when most banks allow the longest history.
+  } catch (err) {
+    alert(`Could not finish connecting the bank: ${err.message}`);
+  } finally {
+    stripOpenbankParamsFromUrl();
+  }
+}
+
+function isConsentPastDue(conn) {
+  return conn.validUntil && Date.parse(conn.validUntil) <= Date.now();
+}
+
+function shiftDate(isoDate, days) {
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+// Prefers the booked balance (what's actually on the account) over
+// "available" (which can include an overdraft/credit limit).
+const BALANCE_TYPE_PREFERENCE = ['CLBD', 'ITBD', 'XPCD', 'OPBD', 'ITAV', 'CLAV', 'OPAV', 'VALU', 'OTHR', 'INFO'];
+function pickBalance(balances) {
+  if (!balances?.length) return null;
+  const ranked = [...balances].sort((a, b) => {
+    const ia = BALANCE_TYPE_PREFERENCE.indexOf(a.type);
+    const ib = BALANCE_TYPE_PREFERENCE.indexOf(b.type);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+  const best = ranked[0];
+  return { amount: best.amount, currency: best.currency, type: best.type };
+}
+
+async function refreshBankAccount(account) {
+  const today = new Date().toISOString().slice(0, 10);
+  const dateFrom = account.txFetchedThrough ? shiftDate(account.txFetchedThrough, -OPENBANK_TX_OVERLAP_DAYS) : null;
+  const uid = encodeURIComponent(account.uid);
+  const [balData, txData] = await Promise.all([
+    ebFetch(`/api/eb/accounts/${uid}/balances`),
+    ebFetch(`/api/eb/accounts/${uid}/transactions${dateFrom ? `?date_from=${dateFrom}` : ''}`, { timeoutMs: 120_000 })
+  ]);
+  account.balance = pickBalance(balData.balances) || account.balance;
+  if (!account.currency && account.balance) account.currency = account.balance.currency;
+
+  // Everything from dateFrom on is replaced by what the bank just returned
+  // (so pending → booked updates don't leave duplicates); older history is
+  // kept as is, since the bank may no longer return it.
+  const kept = dateFrom ? (account.transactions || []).filter((t) => t.date < dateFrom) : [];
+  account.transactions = [...kept, ...(txData.transactions || [])]
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+    .slice(0, OPENBANK_MAX_TX_PER_ACCOUNT);
+  account.txFetchedThrough = today;
+}
+
+async function refreshBankConnection(connId) {
+  const conn = bankConnections.find((c) => c.id === connId);
+  if (!conn) return;
+  if (isConsentPastDue(conn)) {
+    conn.status = 'expired';
+  } else {
+    conn.lastError = null;
+    for (const account of conn.accounts) {
+      try {
+        await refreshBankAccount(account);
+      } catch (err) {
+        if (err.sessionExpired) {
+          conn.status = 'expired';
+          break;
+        }
+        // Anything else (bank hiccup, timeout, rate limit) keeps the last
+        // known data on screen and says so, rather than failing silently.
+        conn.lastError = err.name === 'TimeoutError' ? 'The bank took too long to answer.' : err.message;
+      }
+    }
+    if (conn.status !== 'expired') conn.updatedAt = new Date().toISOString();
+  }
+  await syncProfileToServer();
+  refreshBankCards();
+}
+
+async function refreshAllBankConnections() {
+  await withLoading(async () => {
+    for (const conn of bankConnections) await refreshBankConnection(conn.id);
+  });
+}
+
+async function reconnectBankConnection(connId) {
+  const conn = bankConnections.find((c) => c.id === connId);
+  if (!conn) return;
+  try {
+    await startBankLogin({ name: conn.bankName, country: conn.country, maxConsentSeconds: conn.maxConsentSeconds }, conn.id);
+  } catch (err) {
+    sessionStorage.removeItem(OPENBANK_PENDING_KEY);
+    alert(`Could not start reconnecting ${conn.bankName}: ${err.message}`);
+  }
+}
+
+async function disconnectBankConnection(connId) {
+  const conn = bankConnections.find((c) => c.id === connId);
+  if (!conn) return;
+  if (!confirm(`Disconnect ${conn.bankName}? Its accounts and fetched transactions will be removed from this device.`)) return;
+  // Best effort: also close the consent at Enable Banking/the bank. The
+  // local removal happens regardless (e.g. the session may already be dead).
+  if (conn.status === 'active' && !isConsentPastDue(conn)) {
+    try {
+      await withLoading(() => ebFetch(`/api/eb/sessions/${encodeURIComponent(conn.sessionId)}`, { method: 'DELETE', timeoutMs: 15_000 }));
+    } catch {}
+  }
+  bankConnections = bankConnections.filter((c) => c.id !== connId);
+  await syncProfileToServer();
+  refreshBankCards();
+}
+
+function bankCardId(conn, account) {
+  return `eb-${conn.id}-${account.key}`;
+}
+
+function bankConnectionForCardId(cardId) {
+  return bankConnections.find((c) => cardId.startsWith(`eb-${c.id}-`));
+}
+
+// A transaction's own amount in its own currency (not converted) — with a
+// fallback for a missing/unknown currency code, which Intl would throw on.
+function formatBankAmount(amount, currency) {
+  try {
+    return formatMoney(amount, currency || 'EUR');
+  } catch {
+    return `${maskIfPrivate(applyDecimalSeparator(Number(amount).toFixed(numberDecimals)))} ${currency || ''}`.trim();
+  }
+}
+
+function buildBankAccountCardSpec(conn, account) {
+  const expired = conn.status === 'expired' || isConsentPastDue(conn);
+  const balance = account.balance;
+  const txs = (account.transactions || []).slice(0, OPENBANK_TX_SHOWN);
+  const txHtml = txs.length
+    ? `
+      <ul class="positions-list openbank-tx-list">
+        ${txs.map((t) => `
+          <li>
+            <span class="openbank-tx-date">${escapeHtml(t.date)}</span>
+            <span class="openbank-tx-desc">${escapeHtml(t.description || '—')}${t.pending ? ' <em>(pending)</em>' : ''}</span>
+            <span class="${t.amount < 0 ? 'loss' : 'gain'}">${escapeHtml(formatBankAmount(t.amount, t.currency || account.currency))}</span>
+          </li>
+        `).join('')}
+      </ul>
+      ${account.transactions.length > OPENBANK_TX_SHOWN ? `<p class="meta">Showing the latest ${OPENBANK_TX_SHOWN} of ${account.transactions.length} transactions.</p>` : ''}
+    `
+    : '<p class="meta">No transactions fetched yet.</p>';
+
+  const notes = [
+    expired ? `<p class="avanza-note loss">Reconnect needed — the access to ${escapeHtml(conn.bankName)} has expired or was revoked. Showing the last fetched data.</p>` : '',
+    conn.lastError ? `<p class="avanza-note loss">Last refresh failed: ${escapeHtml(conn.lastError)}</p>` : '',
+    '<p class="avanza-note">Read-only access via Enable Banking. You can revoke it anytime in your bank.</p>'
+  ].join('');
+
+  return {
+    id: bankCardId(conn, account),
+    title: escapeHtml(account.name || conn.bankName),
+    icon: accountTypeIconHtml('bank'),
+    meta: escapeHtml([conn.bankName, account.maskedNumber].filter(Boolean).join(' · ')),
+    headlineValue: balance ? fmtCurrency(balance.amount, balance.currency) : '—',
+    headlineSub: expired ? 'Reconnect needed' : '',
+    headlineSubClass: expired ? 'loss' : '',
+    detailHtml: notes + txHtml,
+    footerNote: conn.updatedAt
+      ? `Enable Banking · ${t('common.lastUpdated').toLowerCase()} ${formatLastUpdated(conn.updatedAt)}`
+      : 'Enable Banking',
+    // Native currency — render() converts each live card to the display
+    // currency before adding it to the total.
+    currentValue: balance ? balance.amount : 0,
+    currency: balance ? balance.currency : (account.currency || 'USD'),
+    removeId: bankCardId(conn, account),
+    removeKind: 'live',
+    reconnectAction: `${expired ? 'eb-reconnect' : 'eb-refresh'}:${conn.id}`,
+    reconnectLabel: expired ? 'Reconnect' : t('common.refresh'),
+    reconnectTitle: expired ? 'Log in to your bank again to renew read-only access' : 'Fetch the latest balance and transactions'
+  };
+}
+
+function renderBankConnectionList() {
+  openbankConnectionsEl.style.display = bankConnections.length ? '' : 'none';
+  openbankConnectionList.innerHTML = bankConnections.map((conn) => {
+    const expired = conn.status === 'expired' || isConsentPastDue(conn);
+    const statusText = expired
+      ? '<span class="loss">Reconnect needed</span>'
+      : conn.validUntil ? `Access until ${escapeHtml(conn.validUntil.slice(0, 10))}` : 'Connected';
+    return `
+      <li class="openbank-connection">
+        <div>
+          <strong>${escapeHtml(conn.bankName)}</strong> <span class="meta">(${escapeHtml(conn.country)}) · ${conn.accounts.length} account${conn.accounts.length === 1 ? '' : 's'}</span>
+          <div class="meta">${statusText}</div>
+        </div>
+        <div class="openbank-connection-actions">
+          ${expired
+            ? `<button type="button" class="avanza-btn" data-openbank-reconnect="${conn.id}">Reconnect</button>`
+            : `<button type="button" class="avanza-btn" data-openbank-refresh="${conn.id}">Refresh</button>`}
+          <button type="button" class="avanza-btn avanza-btn-secondary" data-openbank-disconnect="${conn.id}">Disconnect</button>
+        </div>
+      </li>
+    `;
+  }).join('');
+}
+
+openbankConnectionList.addEventListener('click', (event) => {
+  const btn = event.target.closest('button');
+  if (!btn) return;
+  if (btn.dataset.openbankRefresh) withLoading(() => refreshBankConnection(btn.dataset.openbankRefresh));
+  else if (btn.dataset.openbankReconnect) reconnectBankConnection(btn.dataset.openbankReconnect);
+  else if (btn.dataset.openbankDisconnect) disconnectBankConnection(btn.dataset.openbankDisconnect);
+});
+
+openbankRefreshAllBtn.addEventListener('click', refreshAllBankConnections);
+
+addBankBtn.addEventListener('click', () => {
+  newAccountType.value = 'openbank';
+  refreshCustomSelect(newAccountType);
+  updateAccountTypeView();
+  openbankSubsection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+
+// Rebuilds every bank card in liveAccounts from bankConnections (one card
+// per bank account), plus the "Connected banks" list in the Add panel.
+function refreshBankCards() {
+  const specs = bankConnections.flatMap((conn) => conn.accounts.map((account) => buildBankAccountCardSpec(conn, account)));
+  liveAccounts = [...liveAccounts.filter((a) => !a.id.startsWith('eb-')), ...specs];
+  renderBankConnectionList();
+  render();
+}
+
 // ── Vault gate ───────────────────────────────────────────────────────────────
 // Blocks the dashboard until the local encrypted vault (see storage.js) is
 // unlocked, created fresh, or populated via a one-time import from the
@@ -7242,6 +7759,7 @@ function refreshAllDisplays() {
   refreshCryptoPortfolioCard();
   refreshAvanzaCard();
   refreshPaypalCard();
+  refreshBankCards();
   render();
   renderExpenses();
 }
@@ -7386,7 +7904,8 @@ async function syncProfileToServer() {
       avanzaSnapshot: avanzaSnapshotPayload,
       paypalSnapshot,
       avanzaSession,
-      paypalSession
+      paypalSession,
+      bankConnections
     });
   } catch (err) {
     // Best-effort, same as the old server-sync version — local state still
@@ -7485,7 +8004,18 @@ async function loadProfileAndRestore() {
   paypalSession = profile.paypalSession || null;
   refreshPaypalCard();
 
+  bankConnections = Array.isArray(profile.bankConnections) ? profile.bankConnections : [];
+  refreshBankCards();
+
   render();
+
+  // Bank connections: first finish a bank login this page was redirected
+  // back from (if any), then fetch fresh balances/transactions once — on
+  // unlock only, never on a background timer. Not awaited, same as the
+  // Avanza/PayPal refreshes below.
+  completeBankReturn().finally(() => {
+    if (bankConnections.length) refreshAllBankConnections();
+  });
 
   // Cached snapshots above already got the dashboard showing something
   // immediately — these attempt a live refresh on top of that using
@@ -7527,6 +8057,8 @@ function resetDashboardState() {
   manualCryptoSales = [];
   expenses = [];
   liveAccounts = [];
+  bankConnections = [];
+  renderBankConnectionList();
   savedWalletAddresses.clear();
   Object.keys(cryptoSources).forEach((key) => delete cryptoSources[key]);
   saveAccounts();

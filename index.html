@@ -274,6 +274,7 @@
               <select id="new-account-type">
                 <option value="crypto" data-i18n="accountType.crypto">Crypto wallet</option>
                 <option value="broker" data-i18n="accountType.broker">Broker account</option>
+                <option value="openbank">Bank account (connect live)</option>
                 <option value="bank" data-i18n="accountType.bank">Bank account</option>
                 <option value="savings" data-i18n="accountType.savings">Savings account</option>
                 <option value="investment" data-i18n="accountType.investment">Investment account</option>
@@ -467,6 +468,36 @@
             </div>
           </div>
 
+          <!-- Live bank connection via Enable Banking (PSD2 account
+               information, read-only). The bank login happens on the bank's
+               own site; the resulting session/account IDs are stored only in
+               this device's encrypted vault (bankConnections), never on the
+               relay. -->
+          <div id="openbank-subsection" class="avanza-section" style="display:none">
+            <p class="avanza-note">Read-only access via Enable Banking. You can revoke it anytime in your bank.</p>
+            <form id="openbank-form" class="account-form">
+              <label>
+                <span>Country</span>
+                <select id="openbank-country"></select>
+              </label>
+              <label>
+                <span>Bank</span>
+                <select id="openbank-bank" required>
+                  <option value="">Loading banks&hellip;</option>
+                </select>
+              </label>
+              <p class="avanza-note" id="openbank-status" style="display:none"></p>
+              <button type="submit" class="avanza-btn" id="openbank-connect-btn">Connect bank</button>
+            </form>
+            <div id="openbank-connections" style="display:none">
+              <div class="section-heading openbank-connections-heading">
+                <h3>Connected banks</h3>
+                <button type="button" id="openbank-refresh-all-btn" class="link-btn">Refresh</button>
+              </div>
+              <ul id="openbank-connection-list" class="openbank-connection-list"></ul>
+            </div>
+          </div>
+
           <!-- Bank/savings/investment/retirement/other: a flat balance,
                no live data source — entered in whatever currency the
                portfolio is currently displaying in, so it always matches the
@@ -498,6 +529,7 @@
           <div class="section-heading">
             <h2 data-i18n="accounts.heading">Your accounts</h2>
             <p data-i18n="accounts.sub">Live overview of tracked positions</p>
+            <button type="button" id="add-bank-btn" class="link-btn">+ Add bank</button>
           </div>
           <div id="accounts-list" class="accounts-list"></div>
         </section>
