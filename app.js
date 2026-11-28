@@ -7448,6 +7448,21 @@ async function completeBankReturn() {
     }));
 
     const existing = pending.reconnectId && bankConnections.find((c) => c.id === pending.reconnectId);
+
+    // A consent can be approved yet cover no accounts at all (e.g. none
+    // ticked at the bank, or the account isn't linked to this Enable Banking
+    // app while it's in restricted mode). Nothing useful to keep — close it
+    // again and say so, rather than saving a connection that can never show
+    // anything.
+    if (!freshAccounts.length) {
+      ebFetch(`/api/eb/sessions/${encodeURIComponent(data.sessionId)}`, { method: 'DELETE', timeoutMs: 15_000 }).catch(() => {});
+      alert(
+        `${data.bank?.name || 'The bank'} approved the connection but didn't share any accounts, so nothing was added.\n\n` +
+        'Try again and make sure an account is selected at the bank. If it keeps happening, check that this account is linked to your app in the Enable Banking Control Panel.'
+      );
+      return;
+    }
+
     if (existing) {
       // Reconnect: same connection, new session. Account uids change with
       // every session, so accounts are matched by their stable
@@ -7493,6 +7508,13 @@ function isConsentPastDue(conn) {
   return conn.validUntil && Date.parse(conn.validUntil) <= Date.now();
 }
 
+// Expired/revoked, or a connection that ended up with no accounts (saved
+// before empty consents were rejected) — either way only a fresh bank login
+// can fix it, so the UI offers Reconnect instead of Refresh.
+function bankConnectionNeedsReconnect(conn) {
+  return conn.status === 'expired' || isConsentPastDue(conn) || !conn.accounts.length;
+}
+
 function shiftDate(isoDate, days) {
   const d = new Date(`${isoDate}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
@@ -7501,16 +7523,37 @@ function shiftDate(isoDate, days) {
 
 // Prefers the booked balance (what's actually on the account) over
 // "available" (which can include an overdraft/credit limit).
+//
+// Some accounts hold several currencies at once (PayPal reports currency
+// "XXX" for the account and one balance per currency, e.g. EUR 0 + USD 120),
+// so the best balance is picked *per currency* and all of them are kept in
+// `parts`. amount/currency describe the account as a whole: the single
+// balance as-is, or — for several currencies — their sum in USD, recomputed
+// at render time from `parts` so it follows today's exchange rates.
 const BALANCE_TYPE_PREFERENCE = ['CLBD', 'ITBD', 'XPCD', 'OPBD', 'ITAV', 'CLAV', 'OPAV', 'VALU', 'OTHR', 'INFO'];
+function balanceRank(type) {
+  const i = BALANCE_TYPE_PREFERENCE.indexOf(type);
+  return i < 0 ? 99 : i;
+}
 function pickBalance(balances) {
   if (!balances?.length) return null;
-  const ranked = [...balances].sort((a, b) => {
-    const ia = BALANCE_TYPE_PREFERENCE.indexOf(a.type);
-    const ib = BALANCE_TYPE_PREFERENCE.indexOf(b.type);
-    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
-  });
-  const best = ranked[0];
-  return { amount: best.amount, currency: best.currency, type: best.type };
+  const bestByCurrency = new Map();
+  for (const b of balances) {
+    const current = bestByCurrency.get(b.currency);
+    if (!current || balanceRank(b.type) < balanceRank(current.type)) bestByCurrency.set(b.currency, b);
+  }
+  const parts = [...bestByCurrency.values()].map((b) => ({ amount: b.amount, currency: b.currency, type: b.type }));
+  if (parts.length === 1) return { ...parts[0], parts };
+  return { amount: null, currency: 'USD', type: 'MULTI', parts };
+}
+
+// The account's total in USD terms (or its one native-currency balance) —
+// what the card headline and the portfolio total use.
+function bankBalanceTotal(balance) {
+  if (!balance) return null;
+  const parts = balance.parts?.length ? balance.parts : [balance];
+  if (parts.length === 1) return { amount: parts[0].amount, currency: parts[0].currency };
+  return { amount: parts.reduce((sum, p) => sum + convertToUSD(p.amount, p.currency), 0), currency: 'USD' };
 }
 
 async function refreshBankAccount(account) {
@@ -7522,7 +7565,7 @@ async function refreshBankAccount(account) {
     ebFetch(`/api/eb/accounts/${uid}/transactions${dateFrom ? `?date_from=${dateFrom}` : ''}`, { timeoutMs: 120_000 })
   ]);
   account.balance = pickBalance(balData.balances) || account.balance;
-  if (!account.currency && account.balance) account.currency = account.balance.currency;
+  if (!account.currency && account.balance?.parts?.length === 1) account.currency = account.balance.currency;
 
   // Everything from dateFrom on is replaced by what the bank just returned
   // (so pending → booked updates don't leave duplicates); older history is
@@ -7613,7 +7656,21 @@ function formatBankAmount(amount, currency) {
 
 function buildBankAccountCardSpec(conn, account) {
   const expired = conn.status === 'expired' || isConsentPastDue(conn);
-  const balance = account.balance;
+  const balance = bankBalanceTotal(account.balance);
+  const balanceParts = account.balance?.parts || [];
+  // Multi-currency accounts list each currency's own balance first.
+  const partsHtml = balanceParts.length > 1
+    ? `
+      <ul class="positions-list">
+        ${balanceParts.map((p) => `
+          <li>
+            <span>${escapeHtml(p.currency)}</span>
+            <span>${escapeHtml(formatBankAmount(p.amount, p.currency))}</span>
+          </li>
+        `).join('')}
+      </ul>
+    `
+    : '';
   const txs = (account.transactions || []).slice(0, OPENBANK_TX_SHOWN);
   const txHtml = txs.length
     ? `
@@ -7644,7 +7701,7 @@ function buildBankAccountCardSpec(conn, account) {
     headlineValue: balance ? fmtCurrency(balance.amount, balance.currency) : '—',
     headlineSub: expired ? 'Reconnect needed' : '',
     headlineSubClass: expired ? 'loss' : '',
-    detailHtml: notes + txHtml,
+    detailHtml: notes + partsHtml + txHtml,
     footerNote: conn.updatedAt
       ? `Enable Banking · ${t('common.lastUpdated').toLowerCase()} ${formatLastUpdated(conn.updatedAt)}`
       : 'Enable Banking',
@@ -7663,10 +7720,16 @@ function buildBankAccountCardSpec(conn, account) {
 function renderBankConnectionList() {
   openbankConnectionsEl.style.display = bankConnections.length ? '' : 'none';
   openbankConnectionList.innerHTML = bankConnections.map((conn) => {
-    const expired = conn.status === 'expired' || isConsentPastDue(conn);
-    const statusText = expired
-      ? '<span class="loss">Reconnect needed</span>'
-      : conn.validUntil ? `Access until ${escapeHtml(conn.validUntil.slice(0, 10))}` : 'Connected';
+    const expired = bankConnectionNeedsReconnect(conn);
+    const statusText = !conn.accounts.length
+      ? '<span class="loss">No accounts shared — reconnect and select an account at the bank</span>'
+      : expired
+        ? '<span class="loss">Reconnect needed</span>'
+        : [
+            conn.validUntil ? `Access until ${escapeHtml(conn.validUntil.slice(0, 10))}` : 'Connected',
+            conn.updatedAt ? `updated ${escapeHtml(formatLastUpdated(conn.updatedAt))}` : ''
+          ].filter(Boolean).join(' · ') +
+          (conn.lastError ? `<br><span class="loss">Last refresh failed: ${escapeHtml(conn.lastError)}</span>` : '');
     return `
       <li class="openbank-connection">
         <div>
