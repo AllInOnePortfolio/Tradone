@@ -17,6 +17,18 @@ const QRCode = require('qrcode');
 const crypto = require('crypto');
 
 const app = express();
+// Render terminates TLS at its proxy, so without this every request's req.ip
+// is the proxy's address — which would make every rate limiter below one
+// global bucket shared by all visitors (and express-rate-limit warns about
+// the unexpected X-Forwarded-For header). 1 = trust exactly one hop.
+app.set('trust proxy', 1);
+
+// Logs only method + route + status code — never request/response bodies,
+// upstream payloads, or any part of a credential/session.
+function logStatus(req, status) {
+  const line = `${req.method} ${req.path} -> ${status}`;
+  if (status >= 400) console.error(line); else console.log(line);
+}
 // Chrome's Private Network Access checks block a page's fetch to a loopback
 // server unless the preflight response explicitly allows it — without this,
 // requests from a non-localhost origin fail with a generic "Failed to
@@ -29,8 +41,39 @@ app.use((req, res, next) => {
   }
   next();
 });
-app.use(cors());
+// Only the deployed GitHub Pages front end and local dev may call this relay
+// from a browser. A disallowed origin just gets no CORS headers (the browser
+// then blocks the response) rather than an error.
+const ALLOWED_ORIGIN = 'https://allinoneportfolio.github.io';
+const LOCALHOST_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+app.use(cors({
+  origin(origin, callback) {
+    callback(null, !origin || origin === ALLOWED_ORIGIN || LOCALHOST_ORIGIN.test(origin));
+  }
+}));
 app.use(express.json({ limit: '2mb' }));
+
+// ── Rate limits for login/credential routes ─────────────────────────────────
+// Separate buckets per route because their legitimate traffic differs a lot:
+// a BankID scan polls every 1.5s for up to 5 min (~200 calls), while a
+// password/TOTP or PayPal-credential attempt should only happen a handful of
+// times — a strict shared limit would break BankID polling.
+const limiter = (windowMs, limit) => rateLimit({
+  windowMs,
+  limit,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (req, res, _next, options) => {
+    logStatus(req, options.statusCode);
+    res.status(options.statusCode).json({ error: 'Too many requests — please wait a bit and try again.' });
+  }
+});
+const authLoginLimiter   = limiter(15 * 60_000, 10);  // POST /api/auth
+const bankidStartLimiter = limiter(15 * 60_000, 20);  // POST /api/auth/bankid/start
+const bankidPollLimiter  = limiter(60_000, 120);      // POST /api/auth/bankid/poll
+const paypalConnectLimiter = limiter(15 * 60_000, 10); // POST /api/paypal/connect
+const paypalLimiter      = limiter(60_000, 30);       // everything under /api/paypal/
+app.use('/api/paypal/', paypalLimiter);
 
 const AVANZA_BASE = 'https://www.avanza.se';
 
@@ -55,19 +98,21 @@ const PAYPAL_API_BASE = {
 // its own encrypted vault, see storage.js's avanzaSession field) and resend
 // it — see the X-Avanza-Session header read by requireAvanzaSession below —
 // on every subsequent Avanza call.
-app.post('/api/auth', async (req, res) => {
-  const { username, password, totp } = req.body;
+app.post('/api/auth', authLoginLimiter, async (req, res) => {
+  const { username, password, totp } = req.body || {};
   if (!username || !password || !totp) {
+    logStatus(req, 400);
     return res.status(400).json({ error: 'Username, password, and 2FA code are required.' });
   }
 
   try {
     const client = new Avanza();
     await client.authenticate({ username, password, totp });
+    logStatus(req, 200);
     res.json({ success: true, session: { securityToken: client.session.securityToken, authenticationSession: client.session.authenticationSession, cookies: client.cookies || null } });
   } catch (err) {
     const msg = typeof err === 'string' ? err : (err.message || 'Authentication failed.');
-    console.error('Auth error:', msg);
+    logStatus(req, 401);
     res.status(401).json({ error: msg });
   }
 });
@@ -106,7 +151,7 @@ setInterval(() => {
   }
 }, 60_000).unref();
 
-app.post('/api/auth/bankid/start', async (req, res) => {
+app.post('/api/auth/bankid/start', bankidStartLimiter, async (req, res) => {
   const method = BANKID_START_METHODS.has(req.body?.method) ? req.body.method : 'QR_START';
   try {
     const upstream = await fetch(`${AVANZA_BASE}/_api/authentication/v2/sessions/bankid`, {
@@ -125,14 +170,16 @@ app.post('/api/auth/bankid/start', async (req, res) => {
     if (method === 'AUTOSTART') {
       // No QR to render at all for this method — Avanza's response is just
       // {transactionId, expires, autostartToken}.
+      logStatus(req, 200);
       res.json({ flowId, qr: null, autostartToken: data.autostartToken || null, expires: data.expires });
     } else {
       const qrDataUrl = await QRCode.toDataURL(data.qrToken);
+      logStatus(req, 200);
       res.json({ flowId, qr: qrDataUrl, autostartToken: null, expires: data.expires });
     }
   } catch (err) {
     const msg = typeof err === 'string' ? err : (err.message || 'Failed to start BankID login.');
-    console.error('BankID start error:', msg);
+    logStatus(req, 502);
     res.status(502).json({ error: msg });
   }
 });
@@ -143,10 +190,11 @@ app.post('/api/auth/bankid/start', async (req, res) => {
 // been approved yet. /restart is QR-specific — confirmed live, it errors
 // with {"err":"UNKNOWN"} for a flow started via AUTOSTART, which has no QR
 // to rotate — so it's skipped entirely for those, going straight to collect.
-app.post('/api/auth/bankid/poll', async (req, res) => {
+app.post('/api/auth/bankid/poll', bankidPollLimiter, async (req, res) => {
   const { flowId } = req.body || {};
   const flow = flowId && bankidFlows.get(flowId);
   if (!flow) {
+    logStatus(req, 400);
     return res.status(400).json({ error: 'No BankID login in progress — scan again from the start.' });
   }
   const bankidTransCookie = flow.cookie;
@@ -174,13 +222,6 @@ app.post('/api/auth/bankid/poll', async (req, res) => {
       return res.json({ done: false, qr: qrDataUrl, hint: collectData.hint });
     }
 
-    // Anything other than the two "still waiting" states is logged in full —
-    // the exact shape of a real approval/failure hasn't been observed live
-    // (this was built from network traffic that never got a real BankID
-    // scan/approval), so this is the seam most likely to need a follow-up
-    // fix once someone actually approves a login on their phone.
-    console.log('BankID collect reached a terminal state:', JSON.stringify(collectData));
-
     if (collectData.state === 'COMPLETE') {
       let session;
       const login = collectData.logins?.[0];
@@ -191,7 +232,7 @@ app.post('/api/auth/bankid/poll', async (req, res) => {
         const securityToken = customerRes.headers.get('x-securitytoken');
         const customerData = await customerRes.json();
         if (!securityToken || !customerData.authenticationSession) {
-          throw new Error(`Unexpected response finishing BankID login: ${JSON.stringify(customerData)}`);
+          throw new Error('Unexpected response finishing BankID login.');
         }
         // The X-SecurityToken/X-AuthenticationSession headers alone got a bare
         // 401 "Access denied" from Avanza's current /_api endpoints — a real
@@ -205,18 +246,20 @@ app.post('/api/auth/bankid/poll', async (req, res) => {
       } else if (collectData.authenticationSession && collectData.securityToken) {
         session = { securityToken: collectData.securityToken, authenticationSession: collectData.authenticationSession, cookies: null };
       } else {
-        throw new Error(`BankID reported COMPLETE but the response had no usable session: ${JSON.stringify(collectData)}`);
+        throw new Error('BankID reported COMPLETE but the response had no usable session.');
       }
       bankidFlows.delete(flowId);
+      logStatus(req, 200);
       return res.json({ done: true, session });
     }
 
     bankidFlows.delete(flowId);
+    logStatus(req, 401);
     return res.status(401).json({ error: collectData.hint || collectData.state || 'BankID login failed or was cancelled.' });
   } catch (err) {
     bankidFlows.delete(flowId);
     const msg = typeof err === 'string' ? err : (err.message || 'BankID polling failed.');
-    console.error('BankID poll error:', msg);
+    logStatus(req, 502);
     res.status(502).json({ error: msg });
   }
 });
@@ -265,7 +308,7 @@ async function ensurePaypalToken(session) {
   return { ...session, accessToken, expiresAt };
 }
 
-app.post('/api/paypal/connect', async (req, res) => {
+app.post('/api/paypal/connect', paypalConnectLimiter, async (req, res) => {
   // A trailing space/newline from a copy-paste is silently wrong rather than
   // an obvious error — PayPal just returns the same generic "Client
   // Authentication failed" as a genuinely bad secret — so this trims
@@ -274,20 +317,15 @@ app.post('/api/paypal/connect', async (req, res) => {
   const clientSecret = (req.body?.clientSecret || '').trim();
   const env = req.body?.env;
   if (!clientId || !clientSecret) {
+    logStatus(req, 400);
     return res.status(400).json({ error: 'Client ID and secret are required.' });
   }
 
   const environment = env === 'sandbox' ? 'sandbox' : 'live';
-  // Diagnostic only — lengths/prefixes, never the actual secret — so a
-  // truncated-paste or wrong-field-swap is visible in the server console
-  // without the real credential ever having to be shared with anyone.
-  console.log(
-    `PayPal connect attempt: env=${environment} clientId(len=${clientId.length}, starts "${clientId.slice(0, 4)}") ` +
-    `clientSecret(len=${clientSecret.length}, starts "${clientSecret.slice(0, 4)}")`
-  );
   try {
     const { accessToken, expiresAt } = await getPaypalAccessToken(clientId, clientSecret, environment);
     const data = await fetchPaypalBalances(environment, accessToken);
+    logStatus(req, 200);
     res.json({
       success: true,
       balances: data.balances || [],
@@ -296,7 +334,7 @@ app.post('/api/paypal/connect', async (req, res) => {
     });
   } catch (err) {
     const msg = typeof err === 'string' ? err : (err.message || 'Failed to connect to PayPal.');
-    console.error('PayPal connect error:', msg);
+    logStatus(req, 401);
     res.status(401).json({ error: msg });
   }
 });
@@ -307,15 +345,17 @@ app.post('/api/paypal/connect', async (req, res) => {
 app.post('/api/paypal/balance', async (req, res) => {
   const session = req.body?.session;
   if (!session?.clientId || !session?.clientSecret || !session?.accessToken) {
+    logStatus(req, 400);
     return res.status(400).json({ error: 'Missing PayPal session.' });
   }
   try {
     const refreshed = await ensurePaypalToken(session);
     const data = await fetchPaypalBalances(refreshed.env, refreshed.accessToken);
+    logStatus(req, 200);
     res.json({ success: true, balances: data.balances || [], accountId: data.account_id || null, session: refreshed });
   } catch (err) {
     const msg = typeof err === 'string' ? err : (err.message || 'Failed to fetch PayPal balance.');
-    console.error('PayPal balance error:', msg);
+    logStatus(req, 502);
     res.status(502).json({ error: msg });
   }
 });
@@ -344,8 +384,7 @@ async function avanzaRequest(method, path, body, session) {
   });
   const contentType = res.headers.get('content-type') || '';
   if (!res.ok || !contentType.includes('application/json')) {
-    const bodyText = await res.text().catch(() => '(could not read body)');
-    console.error(`avanza ${method} ${path} failed — status ${res.status}, content-type ${contentType}\nbody: ${bodyText.slice(0, 1000)}`);
+    console.error(`avanza ${method} ${path} -> ${res.status}`);
     throw new Error(`Avanza returned an unexpected response for ${path} (status ${res.status}) — the endpoint may have changed again.`);
   }
   return res.json();
@@ -2226,18 +2265,16 @@ async function fetchCompanyNews(symbol, apiKey, fmt, from, to, logPrefix) {
     return { items: [], unauthorized: false, invalidKey: false };
   }
   if (res2.status === 401 || res2.status === 403) {
-    const body = await res2.text().catch(() => '');
-    console.error(`${logPrefix} ${symbol}: unauthorized (${res2.status}) — ${body.slice(0, 200)}`);
+    console.error(`${logPrefix} ${symbol}: unauthorized (${res2.status})`);
     finnhubUnauthorizedSymbols.add(symbol);
     return { items: [], unauthorized: true, invalidKey: res2.status === 401 };
   }
   if (!res2.ok) {
-    const body = await res2.text().catch(() => '');
-    console.error(`${logPrefix} ${symbol}: HTTP ${res2.status} — ${body.slice(0, 300)}`);
+    console.error(`${logPrefix} ${symbol}: HTTP ${res2.status}`);
     return { items: [], unauthorized: false, invalidKey: false };
   }
   const data = await res2.json();
-  console.log(`${logPrefix} ${symbol}: status=${res2.status} articles=${Array.isArray(data) ? data.length : 'not-an-array: ' + JSON.stringify(data).slice(0, 200)}`);
+  console.log(`${logPrefix} ${symbol}: status=${res2.status} articles=${Array.isArray(data) ? data.length : 'not-an-array'}`);
   if (!Array.isArray(data)) return { items: [], unauthorized: false, invalidKey: false };
   return { items: data, unauthorized: false, invalidKey: false };
 }
