@@ -2623,7 +2623,36 @@ expenseEntriesSortSelect.addEventListener('change', () => {
 // entries list below are now scoped to whichever month the calendar is on
 // too (see getCalendarMonthBounds), so navigating a month has to update
 // those along with the grid itself.
+// Calendar day → scroll the Entries list to that day's first entry and
+// briefly highlight every entry from that day (in "by category" sort they
+// can be spread across several category groups).
+function scrollToExpenseDay(iso) {
+  const cards = [...expensesListEl.querySelectorAll(`[data-expense-date="${iso}"]`)];
+  if (!cards.length) return;
+  cards[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  for (const card of cards) {
+    card.classList.remove('expense-entry-flash');
+    void card.offsetWidth; // restart the animation on a repeat click
+    card.classList.add('expense-entry-flash');
+  }
+  expenseBreakdownEl.querySelectorAll('.expense-calendar-day.selected').forEach((el) => el.classList.remove('selected'));
+  expenseBreakdownEl.querySelector(`[data-cal-day="${iso}"]`)?.classList.add('selected');
+}
+
+expenseBreakdownEl.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const dayEl = event.target.closest('[data-cal-day]');
+  if (!dayEl) return;
+  event.preventDefault();
+  scrollToExpenseDay(dayEl.dataset.calDay);
+});
+
 expenseBreakdownEl.addEventListener('click', (event) => {
+  const dayEl = event.target.closest('[data-cal-day]');
+  if (dayEl) {
+    scrollToExpenseDay(dayEl.dataset.calDay);
+    return;
+  }
   const navBtn = event.target.closest('[data-cal-nav]');
   if (!navBtn) return;
   expenseCalendarMonth += Number(navBtn.dataset.calNav);
@@ -3254,8 +3283,13 @@ function renderExpenseCalendar() {
         const amountLabel = `${net >= 0 ? '+' : ''}${fmtCurrency(net, 'USD')}`;
         amountHtml = `<span class="expense-calendar-day-amount ${gainClass(net)}">${amountLabel}</span>`;
       }
+      // A day with entries is clickable (and keyboard-focusable): it scrolls
+      // the Entries list below to that day — see scrollToExpenseDay.
+      const dayAttrs = sums
+        ? ` data-cal-day="${iso}" role="button" tabindex="0" title="Show entries for ${parseISODateLocal(iso).toLocaleDateString('en-US', { dateStyle: 'medium' })}"`
+        : '';
       cells += `
-        <div class="${classes.join(' ')}" style="animation-delay:${day * 10}ms">
+        <div class="${classes.join(' ')}" style="animation-delay:${day * 10}ms"${dayAttrs}>
           <span class="expense-calendar-day-number">${day}</span>
           ${amountHtml}
         </div>
@@ -3350,7 +3384,7 @@ function renderExpenseEntryCard(e) {
   const dateLabel = parseISODateLocal(e.date).toLocaleDateString('en-US', { dateStyle: 'medium' });
   const amountLabel = `${type === 'earning' ? '+' : ''}${formatEnteredCurrency(e.amount, e.amountOriginal, e.amountCurrency)}`;
   return `
-    <article class="account-card" data-expense-id="${e.id}">
+    <article class="account-card" data-expense-id="${e.id}" data-expense-date="${e.date}">
       <div class="expense-entry-row">
         ${categorySwatchHtml(cat)}
         <div class="expense-entry-main">
@@ -3521,11 +3555,159 @@ function normalizeTxDescription(text) {
   return norm || null;
 }
 
+// ── Automatic expense categories ────────────────────────────────────────────
+// Runs entirely on this device. For a bank transaction the user hasn't
+// categorized (no pick on that entry, no remembered pick for its
+// description), it tries, in order:
+//   1. the bank's merchant category code (MCC, ISO 18245) — a standard
+//      4-digit code card networks attach to card payments; many banks pass
+//      it on, though transfers/Swish/direct debits never have one
+//   2. a built-in list of common merchants, matched on the transaction text
+// and otherwise leaves it as "Other". Expenses only for now; earnings
+// still default to "Other".
+
+// [first MCC, last MCC, category] — first match wins, so narrower ranges
+// that carve exceptions out of a broad block are listed before it.
+const MCC_CATEGORY_RANGES = [
+  [3000, 3350, 'transport'],   // airlines
+  [3351, 3500, 'transport'],   // car rental
+  [3501, 3999, 'entertainment'], // hotels/lodging
+  [1520, 1799, 'housing'],     // building contractors, electricians, plumbers...
+  [4011, 4011, 'transport'],   // railroads (freight)
+  [4111, 4131, 'transport'],   // commuter transport, rail, taxis, buses
+  [4214, 4215, 'shopping'],    // courier/delivery
+  [4411, 4411, 'entertainment'], // cruise lines
+  [4457, 4468, 'transport'],   // boat rentals, marinas
+  [4511, 4582, 'transport'],   // airlines, airports
+  [4722, 4723, 'entertainment'], // travel agencies, package tours
+  [4784, 4789, 'transport'],   // tolls, other transport
+  [4812, 4816, 'utilities'],   // phones, telecom, internet
+  [4821, 4821, 'utilities'],   // telegraph
+  [4899, 4899, 'entertainment'], // cable/satellite/pay TV, streaming
+  [4900, 4900, 'utilities'],   // electricity, gas, water
+  [5200, 5200, 'housing'],     // home supply warehouse
+  [5211, 5271, 'housing'],     // lumber, glass, paint, hardware, nurseries
+  [5411, 5411, 'groceries'],   // grocery stores, supermarkets
+  [5422, 5499, 'groceries'],   // butchers, candy, dairy, bakeries, misc food
+  [5511, 5599, 'transport'],   // car dealers, auto parts, fuel (5541/5542)
+  [5811, 5814, 'dining'],      // caterers, restaurants, bars, fast food
+  [5815, 5818, 'entertainment'], // digital goods: media, games, apps
+  [5912, 5912, 'health'],      // pharmacies
+  [5921, 5921, 'groceries'],   // liquor stores (Systembolaget)
+  [5975, 5976, 'health'],      // hearing aids, orthopedic goods
+  [5300, 5999, 'shopping'],    // other retail: department, clothing, electronics...
+  [6513, 6513, 'housing'],     // real estate / rent
+  [7011, 7033, 'entertainment'], // hotels, campgrounds
+  [7210, 7299, 'shopping'],    // laundry, beauty/barber, personal services
+  [7349, 7349, 'housing'],     // cleaning services
+  [7512, 7523, 'transport'],   // car rental, parking
+  [7531, 7549, 'transport'],   // car repair, car wash, towing
+  [7832, 7841, 'entertainment'], // cinemas, video
+  [7911, 7999, 'entertainment'], // theatre, sports, attractions, recreation
+  [8011, 8099, 'health'],      // doctors, dentists, hospitals, labs
+  [8042, 8043, 'health']       // opticians
+];
+
+function categoryFromMcc(mcc) {
+  const code = Number(mcc);
+  if (!Number.isInteger(code)) return null;
+  // Gyms/sports clubs (7997) are counted as Health rather than recreation.
+  if (code === 7997) return 'health';
+  const hit = MCC_CATEGORY_RANGES.find(([from, to]) => code >= from && code <= to);
+  return hit ? hit[2] : null;
+}
+
+// Common merchants — Swedish and Estonian chains plus international
+// services — as they appear in bank texts after normalizeTxDescription
+// (lowercase, digits and punctuation removed: "H&M" → "h m", "E.ON" → "e on").
+// Matched as whole words; when several match, the longest keyword wins, so
+// "uber eats" (Dining) beats "uber" (Transport).
+const MERCHANT_KEYWORDS = {
+  groceries: [
+    'ica', 'ica nara', 'ica supermarket', 'ica kvantum', 'maxi ica', 'coop', 'stora coop', 'willys', 'hemkop', 'hemköp', 'lidl',
+    'netto', 'city gross', 'citygross', 'tempo', 'handlar n', 'mathem', 'matsmart', 'mataffar', 'systembolaget', 'pressbyran',
+    'pressbyrån', 'seven eleven', 'eleven', 'rimi', 'maxima', 'prisma', 'selver', 'konsum', 'aldi', 'tesco', 'carrefour', 'spar',
+    'k market', 'k supermarket', 'k citymarket', 'grocery', 'supermarket', 'food market'
+  ],
+  dining: [
+    'mcdonalds', 'mcdonald s', 'max hamburgare', 'max burgers', 'burger king', 'subway', 'kfc', 'espresso house', 'starbucks',
+    'waynes coffee', 'wayne s coffee', 'joe the juice', 'joe and the juice', 'pizza', 'pizzeria', 'sushi', 'restaurang', 'restaurant',
+    'cafe', 'café', 'kafe', 'kafé', 'bistro', 'foodora', 'wolt', 'uber eats', 'deliveroo', 'bolt food', 'o learys', 'bastard burgers',
+    'pinchos', 'vapiano', 'dominos', 'domino s', 'pizza hut', 'thai', 'kebab', 'bageri', 'konditori'
+  ],
+  transport: [
+    'sl', 'storstockholms lokaltrafik', 'vasttrafik', 'västtrafik', 'skanetrafiken', 'skånetrafiken', 'ostgotatrafiken', 'ul', 'sj',
+    'uber', 'bolt', 'taxi', 'taxi stockholm', 'cabonline', 'circle k', 'preem', 'okq', 'shell', 'ingo', 'tanka', 'easypark',
+    'parkering', 'apcoa', 'aimo park', 'flixbus', 'sas', 'norwegian', 'ryanair', 'finnair', 'voi', 'tier', 'lime', 'mtr express',
+    'arlanda express', 'elron', 'tallink', 'viking line', 'trafikverket', 'bilprovning', 'besiktning'
+  ],
+  utilities: [
+    'vattenfall', 'ellevio', 'eon', 'e on', 'fortum', 'tibber', 'telia', 'tele', 'telenor', 'tre sverige', 'hallon', 'comviq', 'vimla',
+    'bahnhof', 'bredband', 'com hem', 'comhem', 'elisa', 'eesti energia', 'elektrilevi', 'fjarrvarme', 'fjärrvärme'
+  ],
+  housing: [
+    'hyra', 'hsb', 'riksbyggen', 'brf', 'bostadsrattsforening', 'bostadsrättsförening', 'bauhaus', 'byggmax', 'hornbach',
+    'k rauta', 'beijer bygg', 'hemfrid', 'hemforsakring', 'hemförsäkring'
+  ],
+  entertainment: [
+    'spotify', 'netflix', 'hbo', 'disney', 'viaplay', 'youtube', 'steam', 'steampowered', 'playstation', 'xbox', 'nintendo',
+    'filmstaden', 'sf bio', 'ticketmaster', 'tickster', 'live nation', 'twitch', 'audible', 'storytel', 'bookbeat', 'nextory',
+    'apple tv', 'prime video', 'cmore', 'c more', 'discovery', 'skistar', 'liseberg', 'grona lund', 'gröna lund'
+  ],
+  health: [
+    'apotek', 'apoteket', 'apotek hjartat', 'apotek hjärtat', 'kronans apotek', 'lloyds apotek', 'apoteksgruppen', 'vardcentral',
+    'vårdcentral', 'tandlakare', 'tandläkare', 'folktandvarden', 'folktandvården', 'kry', 'min doktor', 'doktor', 'sats', 'friskis',
+    'nordic wellness', 'actic', 'gym', 'synsam', 'specsavers', 'apotheka', 'benu'
+  ],
+  shopping: [
+    'amazon', 'zalando', 'h m', 'hm', 'clas ohlson', 'ikea', 'elgiganten', 'mediamarkt', 'media markt', 'webhallen', 'inet', 'kjell',
+    'ahlens', 'åhléns', 'lindex', 'kappahl', 'stadium', 'intersport', 'xxl', 'normal', 'rusta', 'jula', 'biltema', 'temu', 'shein',
+    'aliexpress', 'ebay', 'etsy', 'cdon', 'boozt', 'nelly', 'adlibris', 'bokus', 'akademibokhandeln', 'lyko', 'kicks', 'gina tricot',
+    'cubus', 'dressmann', 'jack jones', 'zara', 'uniqlo', 'apple store', 'power', 'netonnet', 'dollarstore', 'flying tiger', 'søstrene grene',
+    'sostrene grene', 'blocket', 'tradera', 'vinted'
+  ],
+  // Known names that are NOT a spending category (banks, insurers, loans)
+  // but would otherwise match a merchant above — "ICA Banken" isn't
+  // groceries, "Coop Pank" isn't groceries. A hit here means "don't guess".
+  none: [
+    'ica banken', 'ica bank', 'ica forsakring', 'ica försäkring', 'coop pank', 'sas eurobonus', 'telia finans'
+  ]
+};
+
+// Flattened once, longest keyword first, so the first hit is the most specific.
+const MERCHANT_KEYWORD_LIST = Object.entries(MERCHANT_KEYWORDS)
+  .flatMap(([category, words]) => words.map((word) => ({ word: normalizeTxDescription(word), category })))
+  .filter((k) => k.word)
+  .sort((a, b) => b.word.length - a.word.length);
+
+function categoryFromMerchantText(...texts) {
+  for (const text of texts) {
+    const norm = normalizeTxDescription(text);
+    if (!norm) continue;
+    const padded = ` ${norm} `;
+    const hit = MERCHANT_KEYWORD_LIST.find((k) => padded.includes(` ${k.word} `));
+    if (hit) return hit.category === 'none' ? null : hit.category;
+  }
+  return null;
+}
+
+// → { category, source: 'mcc' | 'merchant' } or null when nothing matched.
+// Only categories the user still has (not hidden) are returned, otherwise
+// the entry would silently fall back to Other anyway.
+function autoCategorizeExpense(tx) {
+  const available = categoryMapForType('expense');
+  const fromMcc = tx.mcc ? categoryFromMcc(tx.mcc) : null;
+  if (fromMcc && available.has(fromMcc)) return { category: fromMcc, source: 'mcc' };
+  const fromText = categoryFromMerchantText(tx.counterparty, tx.description);
+  if (fromText && available.has(fromText)) return { category: fromText, source: 'merchant' };
+  return null;
+}
+
 function liveExpenseEntries({ includeHidden = false } = {}) {
   const hidden = new Set(liveExpenseSettings.hidden);
   const entries = [];
   for (const conn of bankConnections) {
-    for (const account of conn.accounts) {
+    for (const account of visibleBankAccounts(conn)) {
       // A bank may repeat an identical transaction (same day, amount and
       // text, no reference) — counted so each still gets a distinct id.
       const seen = new Map();
@@ -3541,10 +3723,10 @@ function liveExpenseEntries({ includeHidden = false } = {}) {
         const currency = tx.currency || account.currency || 'EUR';
         const abs = Math.abs(tx.amount);
         const norm = normalizeTxDescription(tx.description);
-        const category =
-          liveExpenseSettings.categories[id] ||
-          (norm && liveExpenseSettings.rules[`${type}:${norm}`]) ||
-          'other';
+        // The user's own picks always win; only then an automatic guess.
+        const userCategory = liveExpenseSettings.categories[id] || (norm && liveExpenseSettings.rules[`${type}:${norm}`]) || null;
+        const auto = !userCategory && type === 'expense' ? autoCategorizeExpense(tx) : null;
+        const category = userCategory || auto?.category || 'other';
         entries.push({
           id,
           live: true,
@@ -3556,9 +3738,10 @@ function liveExpenseEntries({ includeHidden = false } = {}) {
           amountCurrency: currency,
           date: tx.date,
           pending: Boolean(tx.pending),
-          accountLabel: [account.name, account.maskedNumber].filter(Boolean).join(' ') || conn.bankName,
+          accountLabel: [bankAccountDisplayName(conn, account), account.maskedNumber].filter(Boolean).join(' '),
           bankName: conn.bankName,
-          normDescription: norm
+          normDescription: norm,
+          autoSource: auto?.source || null
         });
       }
     }
@@ -3575,13 +3758,16 @@ function renderLiveExpenseEntryCard(e) {
     .map((c) => `<option value="${escapeHtml(c.value)}"${c.value === cat.value ? ' selected' : ''}>${escapeHtml(categoryLabel(c, type))}</option>`)
     .join('');
   return `
-    <article class="account-card" data-expense-id="${escapeHtml(e.id)}">
+    <article class="account-card" data-expense-id="${escapeHtml(e.id)}" data-expense-date="${escapeHtml(e.date)}">
       <div class="expense-entry-row">
         ${categorySwatchHtml(cat)}
         <div class="expense-entry-main">
           <h3>${escapeHtml(e.description || label)}</h3>
           <div class="meta">${escapeHtml(e.accountLabel)}${e.bankName && e.bankName !== e.accountLabel ? ` &middot; ${escapeHtml(e.bankName)}` : ''} &middot; ${dateLabel}${e.pending ? ' &middot; pending' : ''}</div>
-          <select class="live-expense-category-select" data-entry-id="${escapeHtml(e.id)}" aria-label="Category">${options}</select>
+          <div class="live-expense-category-row">
+            <select class="live-expense-category-select" data-entry-id="${escapeHtml(e.id)}" aria-label="Category">${options}</select>
+            ${e.autoSource ? `<span class="live-expense-auto-badge" title="${e.autoSource === 'mcc' ? "Set automatically from the bank's merchant category code" : 'Set automatically from the merchant name'} — pick a category to change it">auto</span>` : ''}
+          </div>
         </div>
         <span class="account-card-value ${type === 'earning' ? 'gain' : ''}">${amountLabel}</span>
         <button class="remove-btn live-expense-hide-btn" data-entry-id="${escapeHtml(e.id)}" title="Hide from Live expenses (e.g. a transfer between your own accounts)">
@@ -3624,11 +3810,15 @@ const liveExpenseUnhideBtn = document.getElementById('live-expense-unhide-btn');
 // The side panel: which accounts feed this tab (all connected ones, always),
 // plus Refresh / Connect / "show hidden" actions.
 function renderLiveExpensePanel() {
-  const accountsHtml = bankConnections.flatMap((conn) => conn.accounts.map((account) => {
+  const accountsHtml = bankConnections.flatMap((conn) => visibleBankAccounts(conn).map((account) => {
     const count = (account.transactions || []).length;
     const needsReconnect = bankConnectionNeedsReconnect(conn);
-    const name = account.name || conn.bankName;
-    const sub = [name !== conn.bankName ? conn.bankName : '', account.maskedNumber || ''].filter(Boolean).join(' · ');
+    const name = bankAccountDisplayName(conn, account);
+    const sub = [
+      account.customName && account.name && account.name !== account.customName ? account.name : '',
+      name !== conn.bankName ? conn.bankName : '',
+      account.maskedNumber || ''
+    ].filter(Boolean).join(' · ');
     return `
       <li>
         <span>${escapeHtml(name)}${sub ? ` <span class="meta">${escapeHtml(sub)}</span>` : ''}</span>
@@ -4104,8 +4294,16 @@ accountsList.addEventListener('click', (event) => {
     return;
   }
 
+  // Rename (live bank accounts) — the title turns into an inline text field.
+  const renameBtn = event.target.closest('.rename-btn[data-rename-id]');
+  if (renameBtn) {
+    startBankAccountRename(renameBtn.dataset.renameId);
+    return;
+  }
+
   const header = event.target.closest('[data-toggle-id]');
-  if (header && !event.target.closest('.drag-handle')) {
+  // Clicks inside the inline rename field must not collapse/expand the card.
+  if (header && !event.target.closest('.drag-handle') && !event.target.closest('.account-rename-input')) {
     const id = header.dataset.toggleId;
     const willExpand = !expandedIds.has(id);
     if (willExpand) expandedIds.add(id);
@@ -5154,6 +5352,14 @@ function renderCard(spec) {
         <span class="meta">${spec.footerNote || ''}</span>
         <span class="account-card-footer-actions">
           ${spec.reconnectAction ? `<button class="link-btn reconnect-btn" data-reconnect="${spec.reconnectAction}" type="button" title="${spec.reconnectTitle || 'Refreshing Avanza data requires logging in again'}">${spec.reconnectLabel || t('common.refresh')}</button>` : ''}
+          ${spec.renameId ? `
+            <button class="edit-btn rename-btn" data-rename-id="${spec.renameId}" title="Rename this account" type="button">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <path d="M4 20h4l10.5-10.5a2.83 2.83 0 0 0-4-4L4 16v4Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M13.5 6.5l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+          ` : ''}
           ${spec.editId ? `
             <button class="edit-btn" data-edit-id="${spec.editId}" title="Edit this account">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -7750,9 +7956,16 @@ function bankBalanceTotal(balance) {
   return { amount: parts.reduce((sum, p) => sum + convertToUSD(p.amount, p.currency), 0), currency: 'USD' };
 }
 
+// Bumped whenever the relay starts returning a new per-transaction field
+// that older saved transactions lack (2 = mcc + counterparty, used by the
+// Live expenses auto-categorizer). An account below this version re-fetches
+// its whole history once so the new field gets filled in.
+const OPENBANK_TX_SCHEMA = 2;
+
 async function refreshBankAccount(account) {
   const today = new Date().toISOString().slice(0, 10);
-  const dateFrom = account.txFetchedThrough ? shiftDate(account.txFetchedThrough, -OPENBANK_TX_OVERLAP_DAYS) : null;
+  const backfill = (account.txSchema || 1) < OPENBANK_TX_SCHEMA;
+  const dateFrom = account.txFetchedThrough && !backfill ? shiftDate(account.txFetchedThrough, -OPENBANK_TX_OVERLAP_DAYS) : null;
   const uid = encodeURIComponent(account.uid);
   const [balData, txData] = await Promise.all([
     ebFetch(`/api/eb/accounts/${uid}/balances`),
@@ -7761,14 +7974,20 @@ async function refreshBankAccount(account) {
   account.balance = pickBalance(balData.balances) || account.balance;
   if (!account.currency && account.balance?.parts?.length === 1) account.currency = account.balance.currency;
 
-  // Everything from dateFrom on is replaced by what the bank just returned
-  // (so pending → booked updates don't leave duplicates); older history is
-  // kept as is, since the bank may no longer return it.
-  const kept = dateFrom ? (account.transactions || []).filter((t) => t.date < dateFrom) : [];
-  account.transactions = [...kept, ...(txData.transactions || [])]
+  // Everything from the start of what the bank just returned is replaced by
+  // it (so pending → booked updates don't leave duplicates); older history
+  // is kept as is, since the bank may no longer return it — e.g. a full
+  // re-fetch long after connecting, when most banks only give 90 days.
+  const fresh = txData.transactions || [];
+  const replaceFrom = dateFrom || (fresh.length ? fresh.reduce((min, t) => (t.date < min ? t.date : min), fresh[0].date) : null);
+  // No date window and nothing returned (e.g. the bank sent an empty list on
+  // a re-fetch): keep everything already saved rather than wiping it.
+  const kept = replaceFrom ? (account.transactions || []).filter((t) => t.date < replaceFrom) : (account.transactions || []);
+  account.transactions = [...kept, ...fresh]
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
     .slice(0, OPENBANK_MAX_TX_PER_ACCOUNT);
   account.txFetchedThrough = today;
+  account.txSchema = OPENBANK_TX_SCHEMA;
 }
 
 async function refreshBankConnection(connId) {
@@ -7830,12 +8049,75 @@ async function disconnectBankConnection(connId) {
   refreshBankCards();
 }
 
+// A connected account whose fetched balance is exactly 0 (in every
+// currency it holds) isn't shown anywhere — no card, no row in Live
+// expenses, its transactions not counted — same as a manual account with a
+// zero balance (see isMeaningfulValue in render()). It stays connected and
+// keeps being refreshed, so it reappears as soon as it holds money again.
+// An account whose balance hasn't been fetched yet (null) is NOT empty.
+function isEmptyBankAccount(account) {
+  const balance = account.balance;
+  if (!balance) return false;
+  const parts = balance.parts?.length ? balance.parts : [balance];
+  return parts.every((p) => Number(p.amount) === 0);
+}
+
+function visibleBankAccounts(conn) {
+  return conn.accounts.filter((account) => !isEmptyBankAccount(account));
+}
+
 function bankCardId(conn, account) {
   return `eb-${conn.id}-${account.key}`;
 }
 
 function bankConnectionForCardId(cardId) {
   return bankConnections.find((c) => cardId.startsWith(`eb-${c.id}-`));
+}
+
+// The name shown for a bank account everywhere (card, Live expenses):
+// the user's own name for it if they set one, else the bank's.
+function bankAccountDisplayName(conn, account) {
+  return account.customName || account.name || conn.bankName;
+}
+
+// Inline rename: swaps the card's title for a text field. Enter or leaving
+// the field saves, Escape cancels, an empty name goes back to the bank's own
+// name. Stored as account.customName in the vault (bankConnections), so it
+// survives Reconnect (which keeps the account's other fields).
+function startBankAccountRename(cardId) {
+  const conn = bankConnectionForCardId(cardId);
+  const account = conn?.accounts.find((a) => bankCardId(conn, a) === cardId);
+  const titleEl = accountsList.querySelector(`[data-card-id="${CSS.escape(cardId)}"] .account-card-title-main h3`);
+  if (!account || !titleEl) return;
+
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'account-rename-input';
+  input.value = bankAccountDisplayName(conn, account);
+  input.placeholder = account.name || conn.bankName;
+  input.maxLength = 60;
+  input.setAttribute('aria-label', 'Account name');
+  titleEl.replaceWith(input);
+  input.focus();
+  input.select();
+
+  let done = false;
+  const finish = (save) => {
+    if (done) return;
+    done = true;
+    if (save) {
+      const value = input.value.trim();
+      const original = account.name || conn.bankName;
+      account.customName = value && value !== original ? value : null;
+      syncProfileToServer();
+    }
+    refreshBankCards(); // re-renders the card with its (new) title
+  };
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') { event.preventDefault(); finish(true); }
+    else if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
 }
 
 // A transaction's own amount in its own currency (not converted) — with a
@@ -7889,9 +8171,12 @@ function buildBankAccountCardSpec(conn, account) {
 
   return {
     id: bankCardId(conn, account),
-    title: escapeHtml(account.name || conn.bankName),
+    title: escapeHtml(bankAccountDisplayName(conn, account)),
     icon: accountTypeIconHtml('bank'),
-    meta: escapeHtml([conn.bankName, account.maskedNumber].filter(Boolean).join(' · ')),
+    // With a custom name, the bank's own account name moves to the meta
+    // line so it's still clear which account this is.
+    meta: escapeHtml([account.customName ? account.name : null, conn.bankName, account.maskedNumber].filter(Boolean).join(' · ')),
+    renameId: bankCardId(conn, account),
     headlineValue: balance ? fmtCurrency(balance.amount, balance.currency) : '—',
     headlineSub: expired ? 'Reconnect needed' : '',
     headlineSubClass: expired ? 'loss' : '',
@@ -7927,7 +8212,7 @@ function renderBankConnectionList() {
     return `
       <li class="openbank-connection">
         <div>
-          <strong>${escapeHtml(conn.bankName)}</strong> <span class="meta">(${escapeHtml(conn.country)}) · ${conn.accounts.length} account${conn.accounts.length === 1 ? '' : 's'}</span>
+          <strong>${escapeHtml(conn.bankName)}</strong> <span class="meta">(${escapeHtml(conn.country)}) · ${visibleBankAccounts(conn).length} account${visibleBankAccounts(conn).length === 1 ? '' : 's'}</span>
           <div class="meta">${statusText}</div>
         </div>
         <div class="openbank-connection-actions">
@@ -7961,7 +8246,7 @@ addBankBtn.addEventListener('click', () => {
 // Rebuilds every bank card in liveAccounts from bankConnections (one card
 // per bank account), plus the "Connected banks" list in the Add panel.
 function refreshBankCards() {
-  const specs = bankConnections.flatMap((conn) => conn.accounts.map((account) => buildBankAccountCardSpec(conn, account)));
+  const specs = bankConnections.flatMap((conn) => visibleBankAccounts(conn).map((account) => buildBankAccountCardSpec(conn, account)));
   liveAccounts = [...liveAccounts.filter((a) => !a.id.startsWith('eb-')), ...specs];
   renderBankConnectionList();
   render();

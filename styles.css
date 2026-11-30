@@ -3827,4 +3827,98 @@ body.dragging-active {
   flex: none;
   white-space: nowrap;
 }
+
+.live-expense-category-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.live-expense-category-row .live-expense-category-select {
+  margin-top: 0;
+}
+
+.live-expense-auto-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.75;
+  cursor: help;
+}
+
+/* -- Calendar: hover + clickable days ------------------------------ */
+
+/* `scale` (not transform) so it can never fight the fade-in animation. */
+.expense-calendar-day:not(.expense-calendar-day-empty) {
+  transition: scale 0.18s ease, border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.expense-calendar-day:not(.expense-calendar-day-empty):hover {
+  scale: 1.04;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.expense-calendar-day[data-cal-day] {
+  cursor: pointer;
+}
+
+.expense-calendar-day[data-cal-day]:hover,
+.expense-calendar-day[data-cal-day]:focus-visible {
+  scale: 1.08;
+  background-color: #301820;
+  border-color: rgba(249, 115, 22, 0.7);
+  box-shadow: 0 6px 18px rgba(249, 115, 22, 0.18);
+  outline: none;
+  position: relative;
+  z-index: 1;
+}
+
+.expense-calendar-day[data-cal-day]:active {
+  scale: 0.97;
+}
+
+.expense-calendar-day.selected {
+  border-color: rgba(249, 115, 22, 0.9);
+}
+
+/* Entries list: the cards of a clicked calendar day flash briefly. */
+@keyframes expenseEntryFlash {
+  0% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0); background-color: rgba(249, 115, 22, 0); }
+  20% { box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.75); background-color: rgba(249, 115, 22, 0.12); }
+  100% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0); background-color: rgba(249, 115, 22, 0); }
+}
+
+.expense-entry-flash {
+  animation: expenseEntryFlash 1.6s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .expense-calendar-day:not(.expense-calendar-day-empty),
+  .expense-calendar-day:not(.expense-calendar-day-empty):hover,
+  .expense-calendar-day[data-cal-day]:hover,
+  .expense-calendar-day[data-cal-day]:active {
+    scale: none;
+    transition: none;
+  }
+}
+
+/* Inline rename field for live bank accounts (replaces the card title). */
+.account-rename-input {
+  min-width: 0;
+  width: 100%;
+  max-width: 320px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(249, 115, 22, 0.6);
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+  outline: none;
+}
 

@@ -694,16 +694,23 @@ app.get('/api/eb/accounts/:uid/transactions', async (req, res) => {
   }
   try {
     const raw = await fetchAllEbTransactions(req.params.uid, dateFrom, ebPsuHeaders(req));
-    // Trimmed to what the page displays: date, description, signed amount.
+    // Trimmed to what the page displays and categorizes: date, description,
+    // signed amount, plus the merchant category code (ISO 18245 MCC, when
+    // the bank provides one — card payments mostly) and the counterparty
+    // name, which the page's auto-categorizer matches against (see
+    // autoCategorizeExpense in app.js).
     const transactions = raw.map((t) => {
       const amount = Number(t.transaction_amount?.amount);
       const debit = t.credit_debit_indicator === 'DBIT';
       const counterparty = debit ? t.creditor?.name : t.debtor?.name;
       const remittance = Array.isArray(t.remittance_information) ? t.remittance_information.filter(Boolean).join(' ') : '';
+      const mcc = String(t.merchant_category_code || '').trim();
       return {
         ref: t.entry_reference || t.transaction_id || null,
         date: t.booking_date || t.value_date || t.transaction_date || null,
         description: (remittance || counterparty || t.bank_transaction_code?.description || t.note || '').slice(0, 200),
+        counterparty: counterparty ? String(counterparty).slice(0, 120) : null,
+        mcc: /^\d{4}$/.test(mcc) ? mcc : null,
         amount: Number.isFinite(amount) ? (debit ? -Math.abs(amount) : Math.abs(amount)) : null,
         currency: t.transaction_amount?.currency || null,
         pending: t.status === 'PDNG'
