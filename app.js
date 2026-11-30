@@ -3866,6 +3866,105 @@ function autoCategorizeExpense(tx) {
   return null;
 }
 
+// ── Card reservations ───────────────────────────────────────────────────────
+// A card payment usually appears twice: first as a pending reservation
+// ("reserverat"), then a day or two later as the booked charge — often with
+// a different text, sometimes a different amount (fuel stations and hotels
+// reserve more than they finally charge). Banks usually drop the pending
+// copy once booked, but not always, so a pending transaction is treated as
+// already settled (and left out) when the same account has a booked one
+// that plausibly is the same purchase. Each booked transaction can settle
+// at most one reservation, so two identical coffees stay two entries.
+
+// Words that say nothing about the merchant — ignored when comparing texts.
+const TX_FILLER_WORDS = new Set([
+  'kortkop', 'kortköp', 'kortkoep', 'card', 'purchase', 'payment', 'betalning', 'reservation', 'reserverat',
+  'reserverad', 'pending', 'debit', 'visa', 'mastercard', 'contactless', 'kontaktlos', 'kontaktlös',
+  'pos', 'köp', 'kop', 'swish', 'apple', 'google', 'pay', 'sek', 'eur', 'usd', 'stockholm', 'sverige', 'sweden'
+]);
+
+function txWords(tx) {
+  const text = normalizeTxDescription(`${tx.counterparty || ''} ${tx.description || ''}`) || '';
+  return new Set(text.split(' ').filter((w) => w.length >= 4 && !TX_FILLER_WORDS.has(w)));
+}
+
+function txLooksSimilar(a, b) {
+  const ma = merchantKeyFor(a.counterparty, a.description);
+  if (ma && ma === merchantKeyFor(b.counterparty, b.description)) return true;
+  const ca = normalizeTxDescription(a.counterparty);
+  if (ca && ca === normalizeTxDescription(b.counterparty)) return true;
+  const wb = txWords(b);
+  for (const w of txWords(a)) if (wb.has(w)) return true;
+  return false;
+}
+
+// Whether the bank gave a usable purchase date (on or a few days before
+// the booking date).
+function txHasPurchaseDate(tx) {
+  const p = tx.purchaseDate;
+  return Boolean(p && p <= tx.date && p >= shiftDate(tx.date, -10));
+}
+
+// The day the purchase happened, when the bank says so; otherwise the
+// booking date.
+function txDisplayDate(tx) {
+  return txHasPurchaseDate(tx) ? tx.purchaseDate : tx.date;
+}
+
+// The date a Live expenses entry is shown on. Grocery card payments are
+// booked the day after the purchase, so a booked grocery expense the bank
+// gave no purchase date for is moved one day back. Not applied when the
+// purchase date is known (already exact) or to a pending reservation (it
+// already sits on the purchase day).
+function liveEntryDate(tx, type, category) {
+  if (type === 'expense' && category === 'groceries' && !tx.pending && !txHasPurchaseDate(tx)) {
+    return shiftDate(tx.date, -1);
+  }
+  return txDisplayDate(tx);
+}
+
+function daysBetween(fromIso, toIso) {
+  return Math.round((Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / 86_400_000);
+}
+
+// → Set of the pending transactions (objects from `txs`) already settled
+// by a booked one.
+function settledReservations(txs) {
+  const pending = txs.filter((t) => t.pending && Number.isFinite(t.amount)).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const booked = txs.filter((t) => !t.pending && Number.isFinite(t.amount));
+  const used = new Set();
+  const settled = new Set();
+  for (const p of pending) {
+    let best = null;
+    for (const b of booked) {
+      if (used.has(b) || Math.sign(b.amount) !== Math.sign(p.amount)) continue;
+      if ((b.currency || '') !== (p.currency || '')) continue;
+      const gap = daysBetween(txDisplayDate(p), txDisplayDate(b));
+      // With the booked charge's own purchase date known, it must be the
+      // reservation's day (or up to 2 days after — fuel/hotels finalize
+      // late); a purchase made BEFORE the reservation is a different one
+      // (yesterday's coffee booked today vs. today's reserved coffee).
+      // Without it, the booking date can be up to a week later.
+      if (b.purchaseDate ? gap < 0 || gap > 2 : gap < -1 || gap > 7) continue;
+      const exact = Math.abs(Math.abs(b.amount) - Math.abs(p.amount)) < 0.005;
+      const ratio = Math.abs(b.amount) / Math.abs(p.amount);
+      const similar = txLooksSimilar(p, b);
+      // Same amount + similar text; or same amount, booked with a purchase
+      // date within 3 days (reliable even when the texts differ); or similar
+      // text with an amount within ±50% (fuel/hotel pre-authorizations).
+      const ok = (exact && (similar || (b.purchaseDate && Math.abs(gap) <= 3))) || (similar && ratio >= 0.5 && ratio <= 1.5);
+      if (!ok) continue;
+      const score = (exact ? 100 : 0) + (similar ? 50 : 0) - Math.abs(gap);
+      if (!best || score > best.score) best = { b, score };
+    }
+    if (best) {
+      used.add(best.b);
+      settled.add(p);
+    }
+  }
+  return settled;
+}
+
 function liveExpenseEntries({ includeHidden = false } = {}) {
   const hidden = new Set(liveExpenseSettings.hidden);
   const entries = [];
@@ -3874,12 +3973,16 @@ function liveExpenseEntries({ includeHidden = false } = {}) {
       // A bank may repeat an identical transaction (same day, amount and
       // text, no reference) — counted so each still gets a distinct id.
       const seen = new Map();
+      const settled = settledReservations(account.transactions || []);
       for (const tx of account.transactions || []) {
         if (!tx.date || !Number.isFinite(tx.amount) || tx.amount === 0) continue;
         const base = tx.ref ? `r:${tx.ref}` : `h:${tx.date}|${tx.amount}|${tx.currency}|${tx.description || ''}`;
         const n = (seen.get(base) || 0) + 1;
         seen.set(base, n);
         const id = `live:${account.key}:${base}${n > 1 ? `#${n}` : ''}`;
+        // A reservation whose final charge has arrived — counted once, as
+        // the booked transaction.
+        if (settled.has(tx)) continue;
         if (!includeHidden && hidden.has(id)) continue;
 
         const type = tx.amount < 0 ? 'expense' : 'earning';
@@ -3904,7 +4007,8 @@ function liveExpenseEntries({ includeHidden = false } = {}) {
           amount: convertToUSD(abs, currency),
           amountOriginal: abs,
           amountCurrency: currency,
-          date: tx.date,
+          // Shown (and grouped/filtered) on the day of the purchase itself.
+          date: liveEntryDate(tx, type, category),
           pending: Boolean(tx.pending),
           accountLabel: [bankAccountDisplayName(conn, account), account.maskedNumber].filter(Boolean).join(' '),
           bankName: conn.bankName,
@@ -3932,7 +4036,7 @@ function renderLiveExpenseEntryCard(e) {
         ${categorySwatchHtml(cat)}
         <div class="expense-entry-main">
           <h3>${escapeHtml(e.description || label)}</h3>
-          <div class="meta">${escapeHtml(e.accountLabel)}${e.bankName && e.bankName !== e.accountLabel ? ` &middot; ${escapeHtml(e.bankName)}` : ''} &middot; ${dateLabel}${e.pending ? ' &middot; pending' : ''}</div>
+          <div class="meta">${escapeHtml(e.accountLabel)}${e.bankName && e.bankName !== e.accountLabel ? ` &middot; ${escapeHtml(e.bankName)}` : ''} &middot; ${dateLabel}${e.pending ? ' &middot; <span title="A card reservation — replaced by the final charge when it arrives">reserved</span>' : ''}</div>
           <div class="live-expense-category-row">
             <select class="live-expense-category-select" data-entry-id="${escapeHtml(e.id)}" aria-label="Category">${options}</select>
             ${e.autoSource ? `<span class="live-expense-auto-badge" title="${e.autoSource === 'mcc' ? "Set automatically from the bank's merchant category code" : 'Set automatically from the merchant name'} — pick a category to change it">auto</span>` : ''}
@@ -8170,14 +8274,25 @@ function bankBalanceTotal(balance) {
 
 // Bumped whenever the relay starts returning a new per-transaction field
 // that older saved transactions lack (2 = mcc + counterparty, used by the
-// Live expenses auto-categorizer). An account below this version re-fetches
-// its whole history once so the new field gets filled in.
-const OPENBANK_TX_SCHEMA = 2;
+// Live expenses auto-categorizer; 3 = purchaseDate). An account below this
+// version re-fetches its whole history once so the new field gets filled in.
+const OPENBANK_TX_SCHEMA = 3;
+// How far back an incremental refresh may reach to re-check old pending
+// reservations — banks typically refuse longer windows without a fresh login.
+const OPENBANK_MAX_REFRESH_DAYS = 89;
 
 async function refreshBankAccount(account) {
   const today = new Date().toISOString().slice(0, 10);
   const backfill = (account.txSchema || 1) < OPENBANK_TX_SCHEMA;
-  const dateFrom = account.txFetchedThrough && !backfill ? shiftDate(account.txFetchedThrough, -OPENBANK_TX_OVERLAP_DAYS) : null;
+  let dateFrom = account.txFetchedThrough && !backfill ? shiftDate(account.txFetchedThrough, -OPENBANK_TX_OVERLAP_DAYS) : null;
+  // Reach back to the oldest reservation still saved as pending, so the
+  // bank's current answer replaces it — booked, or dropped if cancelled —
+  // instead of an old pending copy lingering forever outside the window.
+  if (dateFrom) {
+    const oldestPending = (account.transactions || []).filter((t) => t.pending).reduce((min, t) => (!min || t.date < min ? t.date : min), null);
+    const floor = shiftDate(today, -OPENBANK_MAX_REFRESH_DAYS);
+    if (oldestPending && oldestPending < dateFrom) dateFrom = oldestPending < floor ? floor : oldestPending;
+  }
   const uid = encodeURIComponent(account.uid);
   const [balData, txData] = await Promise.all([
     ebFetch(`/api/eb/accounts/${uid}/balances`),
@@ -8359,7 +8474,11 @@ function buildBankAccountCardSpec(conn, account) {
       </ul>
     `
     : '';
-  const txs = (account.transactions || []).slice(0, OPENBANK_TX_SHOWN);
+  // Reservations already replaced by their final charge are left out here
+  // too, same as in Live expenses (see settledReservations).
+  const settled = settledReservations(account.transactions || []);
+  const allTxs = (account.transactions || []).filter((t) => !settled.has(t));
+  const txs = allTxs.slice(0, OPENBANK_TX_SHOWN);
   const txHtml = txs.length
     ? `
       <ul class="positions-list openbank-tx-list">
@@ -8371,7 +8490,7 @@ function buildBankAccountCardSpec(conn, account) {
           </li>
         `).join('')}
       </ul>
-      ${account.transactions.length > OPENBANK_TX_SHOWN ? `<p class="meta">Showing the latest ${OPENBANK_TX_SHOWN} of ${account.transactions.length} transactions.</p>` : ''}
+      ${allTxs.length > OPENBANK_TX_SHOWN ? `<p class="meta">Showing the latest ${OPENBANK_TX_SHOWN} of ${allTxs.length} transactions.</p>` : ''}
     `
     : '<p class="meta">No transactions fetched yet.</p>';
 

@@ -708,6 +708,9 @@ app.get('/api/eb/accounts/:uid/transactions', async (req, res) => {
       return {
         ref: t.entry_reference || t.transaction_id || null,
         date: t.booking_date || t.value_date || t.transaction_date || null,
+        // When the purchase itself happened (a card payment is often booked
+        // a day or two later) — the page shows this date when present.
+        purchaseDate: t.transaction_date || null,
         description: (remittance || counterparty || t.bank_transaction_code?.description || t.note || '').slice(0, 200),
         counterparty: counterparty ? String(counterparty).slice(0, 120) : null,
         mcc: /^\d{4}$/.test(mcc) ? mcc : null,
