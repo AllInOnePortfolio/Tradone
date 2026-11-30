@@ -55,7 +55,11 @@ const Vault = (() => {
     // consent expiry, bank name/country, and its accounts (uid, masked
     // number, last balance, fetched transactions). Kept only here, in the
     // encrypted vault; the relay stores none of it.
-    bankConnections: []
+    bankConnections: [],
+    // Live expenses tab: the user's category picks per bank transaction,
+    // remembered categories per transaction description, and hidden
+    // transactions — { categories, rules, hidden }.
+    liveExpenseSettings: null
   };
 
   // Mirrors the bounds the old server's sanitizeTrades (server.js:76-92)

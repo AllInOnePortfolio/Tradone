@@ -3785,4 +3785,46 @@ body.dragging-active {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* -- Live expenses (bank transactions) ------------------------------ */
+
+.live-expense-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.live-expense-accounts-heading {
+  margin: 14px 0 0;
+  font-size: 1rem;
+}
+
+.live-expense-accounts li {
+  gap: 10px;
+  font-size: 0.9rem;
+}
+
+.live-expense-category-select {
+  margin-top: 6px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.live-expense-category-select option {
+  background: #1a1214;
+  color: #f3e6e8;
+}
+
+.live-expense-account-count {
+  flex: none;
+  white-space: nowrap;
+}
 

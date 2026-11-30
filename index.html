@@ -176,6 +176,7 @@
       <nav class="app-nav" id="app-nav">
         <button type="button" class="app-nav-btn active" data-page="portfolio" data-i18n="nav.portfolio">Portfolio</button>
         <button type="button" class="app-nav-btn" data-page="expenses" data-i18n="nav.expenses">Expenses</button>
+        <button type="button" class="app-nav-btn" data-page="expenses-live">Live expenses</button>
         <button type="button" class="app-nav-btn" data-page="budget" data-i18n="nav.budget">Budget</button>
       </nav>
 
@@ -555,7 +556,22 @@
 
       <section id="page-expenses" class="app-page" style="display:none">
         <div class="content-grid">
-          <aside class="panel form-panel">
+          <!-- Live expenses tab: replaces the "Add expense" form below while
+               that tab is open (same page, see expensesMode in app.js).
+               Entries come from connected bank accounts' transactions. -->
+          <aside class="panel form-panel" id="live-expense-panel" style="display:none">
+            <h2>Live expenses</h2>
+            <p class="avanza-note">Every transaction from your connected bank accounts shows up here automatically — money out as an expense, money in as an earning. Pick a category on each entry; Tradone remembers it for transactions with the same description.</p>
+            <div id="live-expense-accounts"></div>
+            <div class="live-expense-actions">
+              <button type="button" id="live-expense-refresh-btn" class="avanza-btn">Refresh transactions</button>
+              <button type="button" id="live-expense-connect-btn" class="avanza-btn avanza-btn-secondary">Connect a bank</button>
+              <button type="button" id="live-expense-unhide-btn" class="link-btn" style="display:none"></button>
+            </div>
+            <p class="avanza-note">Read-only access via Enable Banking. You can revoke it anytime in your bank.</p>
+          </aside>
+
+          <aside class="panel form-panel" id="expense-form-panel">
             <h2 data-i18n="expenses.addHeading">Add expense</h2>
             <p class="avanza-note" data-i18n="expenses.addNote">Log a purchase — it's grouped into the category breakdown for whatever period you're looking at below.</p>
             <form id="expense-form" class="account-form">

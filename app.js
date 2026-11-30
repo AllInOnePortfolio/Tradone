@@ -1491,14 +1491,28 @@ const pageSettings = document.getElementById('page-settings');
 // corner rather than sitting in the pill row), so it gets its own "active"
 // state toggled in lockstep with the in-nav buttons instead of sharing their
 // event-delegation container.
+// Which data set the Expenses page is showing: 'manual' (the entries typed
+// in on the Expenses tab) or 'live' (the Live expenses tab — the same page,
+// built from connected bank accounts' transactions instead; see
+// liveExpenseEntries). Every Expenses-page renderer reads its entries
+// through activeExpenseEntries(), so both tabs share one implementation.
+let expensesMode = 'manual';
+
 function goToPage(page) {
   appNav.querySelectorAll('.app-nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.page === page));
   settingsGearBtn.classList.toggle('active', page === 'settings');
+  const onExpenses = page === 'expenses' || page === 'expenses-live';
+  if (onExpenses) expensesMode = page === 'expenses-live' ? 'live' : 'manual';
   pagePortfolio.style.display = page === 'portfolio' ? '' : 'none';
-  pageExpenses.style.display = page === 'expenses' ? '' : 'none';
+  pageExpenses.style.display = onExpenses ? '' : 'none';
   pageBudget.style.display = page === 'budget' ? '' : 'none';
   pageSettings.style.display = page === 'settings' ? '' : 'none';
-  if (page === 'expenses') renderExpenses();
+  if (onExpenses) {
+    document.getElementById('expense-form-panel').style.display = expensesMode === 'live' ? 'none' : '';
+    document.getElementById('live-expense-panel').style.display = expensesMode === 'live' ? '' : 'none';
+    if (expensesMode === 'live') renderLiveExpensePanel();
+    renderExpenses();
+  }
   if (page === 'budget') renderBudget();
   if (page === 'settings') renderCategoryImportanceSettings();
   // Same staggered entrance reveal the app plays on login, replayed for
@@ -1506,7 +1520,7 @@ function goToPage(page) {
   // elements that are actually rendered (offsetParent !== null), so it
   // naturally targets just the page now showing.
   const shownPage = page === 'portfolio' ? pagePortfolio
-    : page === 'expenses' ? pageExpenses
+    : onExpenses ? pageExpenses
     : page === 'budget' ? pageBudget
     : pageSettings;
   playPopInAnimation(shownPage);
@@ -3196,7 +3210,7 @@ function renderExpenseCalendar() {
   const daySums = new Map();
   let monthSpent = 0;
   let monthEarned = 0;
-  for (const e of expenses) {
+  for (const e of activeExpenseEntries()) {
     if (!e.date.startsWith(prefix)) continue;
     const day = Number(e.date.slice(8, 10));
     const sums = daySums.get(day) || { spent: 0, earned: 0 };
@@ -3330,6 +3344,7 @@ function expenseEntryTypeAndCategory(e) {
 }
 
 function renderExpenseEntryCard(e) {
+  if (e.live) return renderLiveExpenseEntryCard(e);
   const { type, cat } = expenseEntryTypeAndCategory(e);
   const label = categoryLabel(cat, type);
   const dateLabel = parseISODateLocal(e.date).toLocaleDateString('en-US', { dateStyle: 'medium' });
@@ -3416,7 +3431,7 @@ function renderExpenses() {
   // stat cards and entries list below stay in sync with the month you're
   // actually looking at rather than a leftover List/Wheel period selection.
   const [start, end] = expenseViewMode === 'calendar' ? getCalendarMonthBounds() : getSelectedExpensePeriod();
-  const periodEntries = expenses.filter((e) => isExpenseWithinPeriod(e.date, start, end));
+  const periodEntries = activeExpenseEntries().filter((e) => isExpenseWithinPeriod(e.date, start, end));
   // Entries saved before the Expense/Earning toggle existed have no `type`
   // field — those are all pre-existing expenses, so only an explicit
   // 'earning' counts as one; everything else falls back to expense.
@@ -3465,6 +3480,185 @@ expensesListEl.addEventListener('click', (event) => {
     render();
   }
   syncProfileToServer();
+  renderExpenses();
+});
+
+// ── Live expenses (bank transactions) ───────────────────────────────────────
+// The Live expenses tab shows the same Expenses page, but its entries are
+// built on the fly from every connected bank account's fetched transactions
+// (bankConnections, see the Bank connections section) — so a newly
+// connected account is included automatically as soon as its transactions
+// are fetched. Money out becomes an expense, money in an earning, each
+// tagged with the account it came from.
+//
+// The user's only input is the category (and optionally hiding an entry,
+// e.g. a transfer between their own accounts). That lives in the vault's
+// liveExpenseSettings field:
+//   categories: { [entryId]: categoryValue }  — picked on that entry
+//   rules:      { ["expense:<description>"]: categoryValue } — remembered per
+//               normalized description, so every other (and every future)
+//               transaction with the same description gets it too
+//   hidden:     [entryId, ...]
+let liveExpenseSettings = { categories: {}, rules: {}, hidden: [] };
+
+function normalizeLiveSettings(raw) {
+  return {
+    categories: raw?.categories && typeof raw.categories === 'object' ? raw.categories : {},
+    rules: raw?.rules && typeof raw.rules === 'object' ? raw.rules : {},
+    hidden: Array.isArray(raw?.hidden) ? raw.hidden : []
+  };
+}
+
+function activeExpenseEntries() {
+  return expensesMode === 'live' ? liveExpenseEntries() : expenses;
+}
+
+// "ICA MAXI 1234 STOCKHOLM" and "ICA MAXI 5678 STOCKHOLM" → "ica maxi
+// stockholm": digits (card/receipt numbers, dates) and punctuation dropped
+// so recurring merchants share one remembered category.
+function normalizeTxDescription(text) {
+  const norm = String(text || '').toLowerCase().replace(/[0-9]+/g, ' ').replace(/[^\p{L}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  return norm || null;
+}
+
+function liveExpenseEntries({ includeHidden = false } = {}) {
+  const hidden = new Set(liveExpenseSettings.hidden);
+  const entries = [];
+  for (const conn of bankConnections) {
+    for (const account of conn.accounts) {
+      // A bank may repeat an identical transaction (same day, amount and
+      // text, no reference) — counted so each still gets a distinct id.
+      const seen = new Map();
+      for (const tx of account.transactions || []) {
+        if (!tx.date || !Number.isFinite(tx.amount) || tx.amount === 0) continue;
+        const base = tx.ref ? `r:${tx.ref}` : `h:${tx.date}|${tx.amount}|${tx.currency}|${tx.description || ''}`;
+        const n = (seen.get(base) || 0) + 1;
+        seen.set(base, n);
+        const id = `live:${account.key}:${base}${n > 1 ? `#${n}` : ''}`;
+        if (!includeHidden && hidden.has(id)) continue;
+
+        const type = tx.amount < 0 ? 'expense' : 'earning';
+        const currency = tx.currency || account.currency || 'EUR';
+        const abs = Math.abs(tx.amount);
+        const norm = normalizeTxDescription(tx.description);
+        const category =
+          liveExpenseSettings.categories[id] ||
+          (norm && liveExpenseSettings.rules[`${type}:${norm}`]) ||
+          'other';
+        entries.push({
+          id,
+          live: true,
+          type,
+          category,
+          description: tx.description || '',
+          amount: convertToUSD(abs, currency),
+          amountOriginal: abs,
+          amountCurrency: currency,
+          date: tx.date,
+          pending: Boolean(tx.pending),
+          accountLabel: [account.name, account.maskedNumber].filter(Boolean).join(' ') || conn.bankName,
+          bankName: conn.bankName,
+          normDescription: norm
+        });
+      }
+    }
+  }
+  return entries;
+}
+
+function renderLiveExpenseEntryCard(e) {
+  const { type, cat } = expenseEntryTypeAndCategory(e);
+  const label = categoryLabel(cat, type);
+  const dateLabel = parseISODateLocal(e.date).toLocaleDateString('en-US', { dateStyle: 'medium' });
+  const amountLabel = `${type === 'earning' ? '+' : ''}${formatEnteredCurrency(e.amount, e.amountOriginal, e.amountCurrency)}`;
+  const options = categoriesForType(type)
+    .map((c) => `<option value="${escapeHtml(c.value)}"${c.value === cat.value ? ' selected' : ''}>${escapeHtml(categoryLabel(c, type))}</option>`)
+    .join('');
+  return `
+    <article class="account-card" data-expense-id="${escapeHtml(e.id)}">
+      <div class="expense-entry-row">
+        ${categorySwatchHtml(cat)}
+        <div class="expense-entry-main">
+          <h3>${escapeHtml(e.description || label)}</h3>
+          <div class="meta">${escapeHtml(e.accountLabel)}${e.bankName && e.bankName !== e.accountLabel ? ` &middot; ${escapeHtml(e.bankName)}` : ''} &middot; ${dateLabel}${e.pending ? ' &middot; pending' : ''}</div>
+          <select class="live-expense-category-select" data-entry-id="${escapeHtml(e.id)}" aria-label="Category">${options}</select>
+        </div>
+        <span class="account-card-value ${type === 'earning' ? 'gain' : ''}">${amountLabel}</span>
+        <button class="remove-btn live-expense-hide-btn" data-entry-id="${escapeHtml(e.id)}" title="Hide from Live expenses (e.g. a transfer between your own accounts)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+    </article>
+  `;
+}
+
+// Picking a category sets it on that entry AND remembers it for its
+// description, so the same merchant is categorized everywhere from now on.
+expensesListEl.addEventListener('change', (event) => {
+  const select = event.target.closest('.live-expense-category-select');
+  if (!select) return;
+  const entry = liveExpenseEntries({ includeHidden: true }).find((e) => e.id === select.dataset.entryId);
+  if (!entry) return;
+  liveExpenseSettings.categories = { ...liveExpenseSettings.categories, [entry.id]: select.value };
+  if (entry.normDescription) {
+    liveExpenseSettings.rules = { ...liveExpenseSettings.rules, [`${entry.type}:${entry.normDescription}`]: select.value };
+  }
+  syncProfileToServer();
+  renderExpenses();
+});
+
+expensesListEl.addEventListener('click', (event) => {
+  const hideBtn = event.target.closest('.live-expense-hide-btn');
+  if (!hideBtn) return;
+  liveExpenseSettings.hidden = [...new Set([...liveExpenseSettings.hidden, hideBtn.dataset.entryId])];
+  syncProfileToServer();
+  renderLiveExpensePanel();
+  renderExpenses();
+});
+
+const liveExpenseAccountsEl = document.getElementById('live-expense-accounts');
+const liveExpenseUnhideBtn = document.getElementById('live-expense-unhide-btn');
+
+// The side panel: which accounts feed this tab (all connected ones, always),
+// plus Refresh / Connect / "show hidden" actions.
+function renderLiveExpensePanel() {
+  const accountsHtml = bankConnections.flatMap((conn) => conn.accounts.map((account) => {
+    const count = (account.transactions || []).length;
+    const needsReconnect = bankConnectionNeedsReconnect(conn);
+    const name = account.name || conn.bankName;
+    const sub = [name !== conn.bankName ? conn.bankName : '', account.maskedNumber || ''].filter(Boolean).join(' · ');
+    return `
+      <li>
+        <span>${escapeHtml(name)}${sub ? ` <span class="meta">${escapeHtml(sub)}</span>` : ''}</span>
+        <span class="meta live-expense-account-count">${needsReconnect ? '<span class="loss">reconnect needed</span>' : `${count} transaction${count === 1 ? '' : 's'}`}</span>
+      </li>
+    `;
+  }));
+  liveExpenseAccountsEl.innerHTML = accountsHtml.length
+    ? `<h3 class="live-expense-accounts-heading">Included accounts</h3><ul class="positions-list live-expense-accounts">${accountsHtml.join('')}</ul>`
+    : '<p class="avanza-note">No bank accounts connected yet — connect one and its transactions appear here.</p>';
+  const hiddenCount = liveExpenseSettings.hidden.length;
+  liveExpenseUnhideBtn.style.display = hiddenCount ? '' : 'none';
+  liveExpenseUnhideBtn.textContent = `Show ${hiddenCount} hidden transaction${hiddenCount === 1 ? '' : 's'} again`;
+}
+
+document.getElementById('live-expense-refresh-btn').addEventListener('click', async () => {
+  await refreshAllBankConnections();
+  renderLiveExpensePanel();
+  renderExpenses();
+});
+
+document.getElementById('live-expense-connect-btn').addEventListener('click', () => {
+  goToPage('portfolio');
+  addBankBtn.click();
+});
+
+liveExpenseUnhideBtn.addEventListener('click', () => {
+  liveExpenseSettings.hidden = [];
+  syncProfileToServer();
+  renderLiveExpensePanel();
   renderExpenses();
 });
 
@@ -7771,6 +7965,13 @@ function refreshBankCards() {
   liveAccounts = [...liveAccounts.filter((a) => !a.id.startsWith('eb-')), ...specs];
   renderBankConnectionList();
   render();
+  // New/refreshed/removed bank data flows straight into the Live expenses
+  // tab if it's the one showing — that's how a newly connected account
+  // joins it without any extra step.
+  if (expensesMode === 'live' && pageExpenses.style.display !== 'none') {
+    renderLiveExpensePanel();
+    renderExpenses();
+  }
 }
 
 // ── Vault gate ───────────────────────────────────────────────────────────────
@@ -7968,7 +8169,8 @@ async function syncProfileToServer() {
       paypalSnapshot,
       avanzaSession,
       paypalSession,
-      bankConnections
+      bankConnections,
+      liveExpenseSettings
     });
   } catch (err) {
     // Best-effort, same as the old server-sync version — local state still
@@ -8068,6 +8270,7 @@ async function loadProfileAndRestore() {
   refreshPaypalCard();
 
   bankConnections = Array.isArray(profile.bankConnections) ? profile.bankConnections : [];
+  liveExpenseSettings = normalizeLiveSettings(profile.liveExpenseSettings);
   refreshBankCards();
 
   render();
@@ -8121,6 +8324,7 @@ function resetDashboardState() {
   expenses = [];
   liveAccounts = [];
   bankConnections = [];
+  liveExpenseSettings = normalizeLiveSettings(null);
   renderBankConnectionList();
   savedWalletAddresses.clear();
   Object.keys(cryptoSources).forEach((key) => delete cryptoSources[key]);
