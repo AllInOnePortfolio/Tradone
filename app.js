@@ -2629,7 +2629,12 @@ expenseEntriesSortSelect.addEventListener('change', () => {
 function scrollToExpenseDay(iso) {
   const cards = [...expensesListEl.querySelectorAll(`[data-expense-date="${iso}"]`)];
   if (!cards.length) return;
-  cards[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  // Newest-first view has one heading per day — land on it, so the whole
+  // day's block starts at the top; "by category" view has no single day
+  // block, so center the first matching entry instead.
+  const heading = expenseEntriesSort === 'category' ? null : expensesListEl.querySelector(`.expense-day-heading[data-expense-day="${iso}"]`);
+  if (heading) heading.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  else cards[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
   for (const card of cards) {
     card.classList.remove('expense-entry-flash');
     void card.offsetWidth; // restart the animation on a repeat click
@@ -3404,6 +3409,46 @@ function renderExpenseEntryCard(e) {
 
 const sortEntriesByDateDesc = (list) => [...list].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 
+// "Today", "Yesterday", or e.g. "Mon, Nov 30, 2026".
+function expenseDayLabel(iso) {
+  const today = todayLocalISODate();
+  if (iso === today) return 'Today';
+  const yesterday = toISODate(new Date(parseISODateLocal(today).getTime() - 86_400_000));
+  if (iso === yesterday) return 'Yesterday';
+  return parseISODateLocal(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+// Entries split into one block per day, newest day first, each under a
+// heading with the date, entry count and that day's net. `compact` (used
+// inside a category group) shows just the date. The heading carries
+// data-expense-day so a calendar click can scroll straight to it.
+function renderEntriesByDay(entries, { compact = false } = {}) {
+  const days = new Map();
+  for (const e of sortEntriesByDateDesc(entries)) {
+    if (!days.has(e.date)) days.set(e.date, []);
+    days.get(e.date).push(e);
+  }
+  return [...days.entries()].map(([iso, dayEntries]) => {
+    let summary = '';
+    if (!compact) {
+      const net = dayEntries.reduce((sum, e) => sum + (e.type === 'earning' ? e.amount : -e.amount), 0);
+      summary = `
+        <span class="expense-day-count">${dayEntries.length} ${dayEntries.length === 1 ? 'entry' : 'entries'}</span>
+        <span class="expense-day-net ${gainClass(net)}">${net >= 0 ? '+' : ''}${fmtCurrency(net, 'USD')}</span>
+      `;
+    }
+    return `
+      <div class="expense-day-group${compact ? ' compact' : ''}">
+        <div class="expense-day-heading" data-expense-day="${iso}">
+          <span class="expense-day-label">${expenseDayLabel(iso)}</span>
+          ${summary}
+        </div>
+        ${dayEntries.map(renderExpenseEntryCard).join('')}
+      </div>
+    `;
+  }).join('');
+}
+
 // One section per category — across both expense and earning types at
 // once, keyed by "type:category" so a same-valued category id shared
 // between the two type's lists (built-in "other" exists in both) doesn't
@@ -3426,7 +3471,7 @@ function renderExpenseEntriesByCategory(periodExpenses) {
     .map((group) => {
       const label = categoryLabel(group.cat, group.type);
       const totalLabel = `${group.type === 'earning' ? '+' : ''}${formatCurrency(group.total)}`;
-      const entriesHtml = sortEntriesByDateDesc(group.entries).map(renderExpenseEntryCard).join('');
+      const entriesHtml = renderEntriesByDay(group.entries, { compact: true });
       return `
         <div class="expense-entries-group">
           <div class="expense-entries-group-heading">
@@ -3454,7 +3499,7 @@ function renderExpenseEntries(periodExpenses) {
 
   expensesListEl.innerHTML = expenseEntriesSort === 'category'
     ? renderExpenseEntriesByCategory(periodExpenses)
-    : sortEntriesByDateDesc(periodExpenses).map(renderExpenseEntryCard).join('');
+    : renderEntriesByDay(periodExpenses);
 }
 
 function renderExpenses() {
@@ -3505,6 +3550,12 @@ expensesListEl.addEventListener('click', (event) => {
   const removedEntry = expenses.find((e) => e.id === removeBtn.dataset.expenseId);
   expenses = expenses.filter((e) => e.id !== removeBtn.dataset.expenseId);
   saveExpenses();
+  // Kept in "Recently deleted" for 30 days instead of being gone for good.
+  if (removedEntry) {
+    deletedExpenses = [{ entry: removedEntry, deletedAt: new Date().toISOString() }, ...deletedExpenses];
+    pruneDeletedExpenses();
+    renderExpenseTrash();
+  }
   if (removedEntry?.accountId) {
     // Undo the balance adjustment this entry made when it was added — the
     // exact inverse of the submit handler's delta, so deleting a linked
@@ -3514,6 +3565,75 @@ expensesListEl.addEventListener('click', (event) => {
     render();
   }
   syncProfileToServer();
+  renderExpenses();
+});
+
+// ── Recently deleted (manual expenses) ──────────────────────────────────────
+// Deleting a manual entry moves it here (vault field deletedExpenses) for
+// 30 days. Restoring puts it back and re-applies its balance change to the
+// linked account — the exact reverse of what deleting undid — or, if that
+// account no longer exists, restores it unlinked.
+const DELETED_EXPENSE_RETENTION_DAYS = 30;
+const DELETED_EXPENSE_MAX = 300;
+let deletedExpenses = [];
+let expenseTrashOpen = false;
+const expenseTrashEl = document.getElementById('expense-trash');
+
+function pruneDeletedExpenses() {
+  const cutoff = Date.now() - DELETED_EXPENSE_RETENTION_DAYS * 86_400_000;
+  deletedExpenses = deletedExpenses
+    .filter((d) => d?.entry?.id && Date.parse(d.deletedAt) >= cutoff)
+    .slice(0, DELETED_EXPENSE_MAX);
+}
+
+function renderExpenseTrash() {
+  if (!deletedExpenses.length) {
+    expenseTrashEl.innerHTML = '';
+    return;
+  }
+  const rows = deletedExpenses.map(({ entry: e, deletedAt }) => {
+    const { type, cat } = expenseEntryTypeAndCategory(e);
+    return `
+      <li class="live-hidden-row">
+        <span class="live-hidden-main">
+          <span class="live-hidden-desc">${escapeHtml(e.description || categoryLabel(cat, type))}</span>
+          <span class="meta">${escapeHtml(e.date)} · deleted ${escapeHtml(formatLastUpdated(deletedAt))}</span>
+        </span>
+        <span class="${type === 'earning' ? 'gain' : ''}">${type === 'earning' ? '+' : ''}${formatEnteredCurrency(e.amount, e.amountOriginal, e.amountCurrency)}</span>
+        <button type="button" class="link-btn" data-expense-restore="${escapeHtml(e.id)}">Restore</button>
+      </li>
+    `;
+  }).join('');
+  expenseTrashEl.innerHTML = `
+    <details class="restore-list"${expenseTrashOpen ? ' open' : ''}>
+      <summary>Recently deleted (${deletedExpenses.length})</summary>
+      <p class="avanza-note">Kept for ${DELETED_EXPENSE_RETENTION_DAYS} days after deleting.</p>
+      <ul class="restore-list-items">${rows}</ul>
+    </details>
+  `;
+}
+
+expenseTrashEl.addEventListener('toggle', (event) => {
+  if (event.target.matches('details.restore-list')) expenseTrashOpen = event.target.open;
+}, true);
+
+expenseTrashEl.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-expense-restore]');
+  if (!btn) return;
+  const item = deletedExpenses.find((d) => d.entry.id === btn.dataset.expenseRestore);
+  if (!item) return;
+  deletedExpenses = deletedExpenses.filter((d) => d !== item);
+  const entry = { ...item.entry };
+  if (entry.accountId && accounts.some((a) => a.id === entry.accountId)) {
+    applyAccountBalanceDelta(entry.accountId, entry.type === 'earning' ? entry.amount : -entry.amount);
+    render();
+  } else {
+    entry.accountId = null;
+  }
+  if (!expenses.some((e) => e.id === entry.id)) expenses = [entry, ...expenses];
+  saveExpenses();
+  syncProfileToServer();
+  renderExpenseTrash();
   renderExpenses();
 });
 
@@ -3691,6 +3811,49 @@ function categoryFromMerchantText(...texts) {
   return null;
 }
 
+// The known merchant a transaction belongs to ("ica nara", "spotify", ...),
+// or null — used to group "similar" transactions for the user's category
+// rules (see liveCategoryFor), including names in the "none" list.
+function merchantKeyFor(...texts) {
+  for (const text of texts) {
+    const norm = normalizeTxDescription(text);
+    if (!norm) continue;
+    const padded = ` ${norm} `;
+    const hit = MERCHANT_KEYWORD_LIST.find((k) => padded.includes(` ${k.word} `));
+    if (hit) return hit.word;
+  }
+  return null;
+}
+
+// Rules are stored as { c: category, t: timestamp }; older vaults stored a
+// bare category string, read here as timestamp 0 (older than any new pick).
+function liveRuleValue(value) {
+  if (typeof value === 'string') return { c: value, t: 0 };
+  return value && typeof value.c === 'string' ? value : null;
+}
+
+// The user's category for a transaction, from their own picks. A pick is
+// remembered under up to three "similarity" keys — same description, same
+// counterparty (the person/company on the other side), same known merchant
+// — and applies to every transaction sharing any of them, past and future.
+// When several of the user's picks match, the MOST RECENT one wins, so
+// re-categorizing one transaction re-categorizes everything similar to it;
+// on a tie (e.g. old string rules) the more specific key wins.
+function liveCategoryFor(id, type, keys) {
+  const s = liveExpenseSettings;
+  const candidates = [
+    [s.categories[id], 4],
+    [keys.desc && s.rules[`${type}:${keys.desc}`], 3],
+    [keys.counterparty && s.rules[`${type}:cp:${keys.counterparty}`], 2],
+    [keys.merchant && s.rules[`${type}:m:${keys.merchant}`], 1]
+  ]
+    .map(([value, specificity]) => ({ rule: liveRuleValue(value), specificity }))
+    .filter((x) => x.rule);
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => (b.rule.t - a.rule.t) || (b.specificity - a.specificity));
+  return candidates[0].rule.c;
+}
+
 // → { category, source: 'mcc' | 'merchant' } or null when nothing matched.
 // Only categories the user still has (not hidden) are returned, otherwise
 // the entry would silently fall back to Other anyway.
@@ -3723,8 +3886,13 @@ function liveExpenseEntries({ includeHidden = false } = {}) {
         const currency = tx.currency || account.currency || 'EUR';
         const abs = Math.abs(tx.amount);
         const norm = normalizeTxDescription(tx.description);
+        const similarity = {
+          desc: norm,
+          counterparty: normalizeTxDescription(tx.counterparty),
+          merchant: merchantKeyFor(tx.counterparty, tx.description)
+        };
         // The user's own picks always win; only then an automatic guess.
-        const userCategory = liveExpenseSettings.categories[id] || (norm && liveExpenseSettings.rules[`${type}:${norm}`]) || null;
+        const userCategory = liveCategoryFor(id, type, similarity);
         const auto = !userCategory && type === 'expense' ? autoCategorizeExpense(tx) : null;
         const category = userCategory || auto?.category || 'other';
         entries.push({
@@ -3741,6 +3909,7 @@ function liveExpenseEntries({ includeHidden = false } = {}) {
           accountLabel: [bankAccountDisplayName(conn, account), account.maskedNumber].filter(Boolean).join(' '),
           bankName: conn.bankName,
           normDescription: norm,
+          similarity,
           autoSource: auto?.source || null
         });
       }
@@ -3780,17 +3949,24 @@ function renderLiveExpenseEntryCard(e) {
   `;
 }
 
-// Picking a category sets it on that entry AND remembers it for its
-// description, so the same merchant is categorized everywhere from now on.
+// Picking a category remembers it under every similarity key the entry
+// has (description, counterparty, merchant), timestamped now — so it
+// becomes the category of every similar transaction, past and future (see
+// liveCategoryFor). Only an entry with no usable key at all is stored by
+// its own id.
 expensesListEl.addEventListener('change', (event) => {
   const select = event.target.closest('.live-expense-category-select');
   if (!select) return;
   const entry = liveExpenseEntries({ includeHidden: true }).find((e) => e.id === select.dataset.entryId);
   if (!entry) return;
-  liveExpenseSettings.categories = { ...liveExpenseSettings.categories, [entry.id]: select.value };
-  if (entry.normDescription) {
-    liveExpenseSettings.rules = { ...liveExpenseSettings.rules, [`${entry.type}:${entry.normDescription}`]: select.value };
-  }
+  const pick = { c: select.value, t: Date.now() };
+  const { desc, counterparty, merchant } = entry.similarity || {};
+  const rules = { ...liveExpenseSettings.rules };
+  if (desc) rules[`${entry.type}:${desc}`] = pick;
+  if (counterparty) rules[`${entry.type}:cp:${counterparty}`] = pick;
+  if (merchant) rules[`${entry.type}:m:${merchant}`] = pick;
+  liveExpenseSettings.rules = rules;
+  liveExpenseSettings.categories = { ...liveExpenseSettings.categories, [entry.id]: pick };
   syncProfileToServer();
   renderExpenses();
 });
@@ -3805,7 +3981,52 @@ expensesListEl.addEventListener('click', (event) => {
 });
 
 const liveExpenseAccountsEl = document.getElementById('live-expense-accounts');
-const liveExpenseUnhideBtn = document.getElementById('live-expense-unhide-btn');
+const liveExpenseHiddenEl = document.getElementById('live-expense-hidden');
+// Whether the hidden-transactions list in the side panel is expanded —
+// kept across re-renders so restoring one entry doesn't collapse it.
+let liveHiddenListOpen = false;
+
+// Hidden ("×") transactions, each restorable on its own. Only ids that
+// still match a fetched transaction are listed/counted.
+function renderLiveHiddenList() {
+  const hidden = new Set(liveExpenseSettings.hidden);
+  const entries = sortEntriesByDateDesc(liveExpenseEntries({ includeHidden: true }).filter((e) => hidden.has(e.id)));
+  if (!entries.length) {
+    liveExpenseHiddenEl.innerHTML = '';
+    return;
+  }
+  const rows = entries.map((e) => `
+    <li class="live-hidden-row">
+      <span class="live-hidden-main">
+        <span class="live-hidden-desc">${escapeHtml(e.description || '—')}</span>
+        <span class="meta">${escapeHtml(e.date)} · ${escapeHtml(e.accountLabel)}</span>
+      </span>
+      <span class="${e.type === 'earning' ? 'gain' : ''}">${e.type === 'earning' ? '+' : ''}${formatEnteredCurrency(e.amount, e.amountOriginal, e.amountCurrency)}</span>
+      <button type="button" class="link-btn" data-live-restore="${escapeHtml(e.id)}">Restore</button>
+    </li>
+  `).join('');
+  liveExpenseHiddenEl.innerHTML = `
+    <details class="restore-list"${liveHiddenListOpen ? ' open' : ''}>
+      <summary>Hidden transactions (${entries.length})</summary>
+      <ul class="restore-list-items">${rows}</ul>
+      <button type="button" class="link-btn" data-live-restore-all>Restore all</button>
+    </details>
+  `;
+}
+
+liveExpenseHiddenEl.addEventListener('toggle', (event) => {
+  if (event.target.matches('details.restore-list')) liveHiddenListOpen = event.target.open;
+}, true);
+
+liveExpenseHiddenEl.addEventListener('click', (event) => {
+  const one = event.target.closest('[data-live-restore]');
+  const all = event.target.closest('[data-live-restore-all]');
+  if (!one && !all) return;
+  liveExpenseSettings.hidden = all ? [] : liveExpenseSettings.hidden.filter((id) => id !== one.dataset.liveRestore);
+  syncProfileToServer();
+  renderLiveExpensePanel();
+  renderExpenses();
+});
 
 // The side panel: which accounts feed this tab (all connected ones, always),
 // plus Refresh / Connect / "show hidden" actions.
@@ -3829,9 +4050,7 @@ function renderLiveExpensePanel() {
   liveExpenseAccountsEl.innerHTML = accountsHtml.length
     ? `<h3 class="live-expense-accounts-heading">Included accounts</h3><ul class="positions-list live-expense-accounts">${accountsHtml.join('')}</ul>`
     : '<p class="avanza-note">No bank accounts connected yet — connect one and its transactions appear here.</p>';
-  const hiddenCount = liveExpenseSettings.hidden.length;
-  liveExpenseUnhideBtn.style.display = hiddenCount ? '' : 'none';
-  liveExpenseUnhideBtn.textContent = `Show ${hiddenCount} hidden transaction${hiddenCount === 1 ? '' : 's'} again`;
+  renderLiveHiddenList();
 }
 
 document.getElementById('live-expense-refresh-btn').addEventListener('click', async () => {
@@ -3843,13 +4062,6 @@ document.getElementById('live-expense-refresh-btn').addEventListener('click', as
 document.getElementById('live-expense-connect-btn').addEventListener('click', () => {
   goToPage('portfolio');
   addBankBtn.click();
-});
-
-liveExpenseUnhideBtn.addEventListener('click', () => {
-  liveExpenseSettings.hidden = [];
-  syncProfileToServer();
-  renderLiveExpensePanel();
-  renderExpenses();
 });
 
 accountsList.addEventListener('click', (event) => {
@@ -8455,7 +8667,8 @@ async function syncProfileToServer() {
       avanzaSession,
       paypalSession,
       bankConnections,
-      liveExpenseSettings
+      liveExpenseSettings,
+      deletedExpenses
     });
   } catch (err) {
     // Best-effort, same as the old server-sync version — local state still
@@ -8556,6 +8769,9 @@ async function loadProfileAndRestore() {
 
   bankConnections = Array.isArray(profile.bankConnections) ? profile.bankConnections : [];
   liveExpenseSettings = normalizeLiveSettings(profile.liveExpenseSettings);
+  deletedExpenses = Array.isArray(profile.deletedExpenses) ? profile.deletedExpenses : [];
+  pruneDeletedExpenses();
+  renderExpenseTrash();
   refreshBankCards();
 
   render();
@@ -8610,6 +8826,8 @@ function resetDashboardState() {
   liveAccounts = [];
   bankConnections = [];
   liveExpenseSettings = normalizeLiveSettings(null);
+  deletedExpenses = [];
+  renderExpenseTrash();
   renderBankConnectionList();
   savedWalletAddresses.clear();
   Object.keys(cryptoSources).forEach((key) => delete cryptoSources[key]);

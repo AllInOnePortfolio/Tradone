@@ -561,13 +561,13 @@
                Entries come from connected bank accounts' transactions. -->
           <aside class="panel form-panel" id="live-expense-panel" style="display:none">
             <h2>Live expenses</h2>
-            <p class="avanza-note">Every transaction from your connected bank accounts shows up here automatically — money out as an expense, money in as an earning. Pick a category on each entry; Tradone remembers it for transactions with the same description.</p>
+            <p class="avanza-note">Every transaction from your connected bank accounts shows up here automatically — money out as an expense, money in as an earning. Pick a category on an entry and Tradone applies it to every similar transaction — same description, same person or company, or same shop — past and future. Your latest pick wins.</p>
             <div id="live-expense-accounts"></div>
             <div class="live-expense-actions">
               <button type="button" id="live-expense-refresh-btn" class="avanza-btn">Refresh transactions</button>
               <button type="button" id="live-expense-connect-btn" class="avanza-btn avanza-btn-secondary">Connect a bank</button>
-              <button type="button" id="live-expense-unhide-btn" class="link-btn" style="display:none"></button>
             </div>
+            <div id="live-expense-hidden"></div>
             <p class="avanza-note">Read-only access via Enable Banking. You can revoke it anytime in your bank.</p>
           </aside>
 
@@ -611,6 +611,8 @@
               <p class="avanza-note" id="expense-account-note" data-i18n="expenses.accountNote">Linking an account deducts (or adds, for an earning) this amount from its balance and refreshes its daily return estimate.</p>
               <button type="submit" class="avanza-btn" data-i18n="expenses.addExpenseBtn">Add expense</button>
             </form>
+            <!-- Deleted manual entries, restorable for 30 days (see deletedExpenses in app.js). -->
+            <div id="expense-trash"></div>
           </aside>
 
           <section class="panel">

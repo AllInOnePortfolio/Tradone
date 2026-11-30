@@ -59,7 +59,10 @@ const Vault = (() => {
     // Live expenses tab: the user's category picks per bank transaction,
     // remembered categories per transaction description, and hidden
     // transactions — { categories, rules, hidden }.
-    liveExpenseSettings: null
+    liveExpenseSettings: null,
+    // Deleted manual expense entries, restorable for 30 days —
+    // [{ entry, deletedAt }].
+    deletedExpenses: []
   };
 
   // Mirrors the bounds the old server's sanitizeTrades (server.js:76-92)

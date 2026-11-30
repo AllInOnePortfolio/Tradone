@@ -3921,4 +3921,105 @@ body.dragging-active {
   font-weight: 700;
   outline: none;
 }
+
+/* -- Entries list: one block per day ------------------------------- */
+/* The list (and each category group) is a grid of these day blocks now,
+   so the cards inside need their own grid/gap one level down. */
+.expense-day-group {
+  display: grid;
+  gap: 14px;
+}
+
+.expense-day-group + .expense-day-group {
+  margin-top: 10px;
+}
+
+.expense-day-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 2px 2px 7px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  scroll-margin-top: 16px;
+}
+
+.expense-day-label {
+  font-weight: 700;
+  font-size: 0.95rem;
+  color: #f7f1ef;
+}
+
+.expense-day-count {
+  color: #a8888d;
+  font-size: 0.82rem;
+}
+
+.expense-day-net {
+  margin-left: auto;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+/* Inside a category group: just a small date label per day. */
+.expense-day-group.compact {
+  gap: 10px;
+}
+
+.expense-day-group.compact + .expense-day-group.compact {
+  margin-top: 4px;
+}
+
+.expense-day-group.compact .expense-day-heading {
+  padding: 0 2px;
+  border-bottom: 0;
+}
+
+.expense-day-group.compact .expense-day-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #a8888d;
+}
+
+/* -- Restore lists (hidden live transactions, deleted manual entries) - */
+.restore-list {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.restore-list summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #d9bcc0;
+}
+
+.restore-list-items {
+  display: grid;
+  gap: 10px;
+  max-height: 340px;
+  overflow-y: auto;
+  margin: 10px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-hidden-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.88rem;
+}
+
+.live-hidden-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.live-hidden-desc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
