@@ -4137,7 +4137,6 @@ liveExpenseHiddenEl.addEventListener('click', (event) => {
 function renderLiveExpensePanel() {
   const accountsHtml = bankConnections.flatMap((conn) => visibleBankAccounts(conn).map((account) => {
     const count = (account.transactions || []).length;
-    const needsReconnect = bankConnectionNeedsReconnect(conn);
     const name = bankAccountDisplayName(conn, account);
     const sub = [
       account.customName && account.name && account.name !== account.customName ? account.name : '',
@@ -4147,7 +4146,7 @@ function renderLiveExpensePanel() {
     return `
       <li>
         <span>${escapeHtml(name)}${sub ? ` <span class="meta">${escapeHtml(sub)}</span>` : ''}</span>
-        <span class="meta live-expense-account-count">${needsReconnect ? '<span class="loss">reconnect needed</span>' : `${count} transaction${count === 1 ? '' : 's'}`}</span>
+        <span class="meta live-expense-account-count">${count} transaction${count === 1 ? '' : 's'}</span>
       </li>
     `;
   }));
@@ -4157,8 +4156,10 @@ function renderLiveExpensePanel() {
   renderLiveHiddenList();
 }
 
+// Each bank needs its own login now (access is closed after every update),
+// so this walks through them one after another.
 document.getElementById('live-expense-refresh-btn').addEventListener('click', async () => {
-  await refreshAllBankConnections();
+  await updateAllBankConnections();
   renderLiveExpensePanel();
   renderExpenses();
 });
@@ -4557,13 +4558,11 @@ accountsList.addEventListener('click', (event) => {
     return;
   }
 
-  // Bank cards: "Refresh" re-fetches that connection; "Reconnect" (shown once
-  // its consent expired or was revoked) restarts the bank login for it.
+  // Bank cards: "Update" — bank login, fetch, then access closed again.
   const bankCardBtn = event.target.closest('.reconnect-btn[data-reconnect^="eb-"]');
   if (bankCardBtn) {
-    const [action, connId] = bankCardBtn.dataset.reconnect.split(':');
-    if (action === 'eb-reconnect') reconnectBankConnection(connId);
-    else withLoading(() => refreshBankConnection(connId));
+    const connId = bankCardBtn.dataset.reconnect.split(':')[1];
+    updateBankConnection(connId);
     return;
   }
 
@@ -8061,6 +8060,14 @@ openbankCountrySelect.addEventListener('change', ensureOpenbankBanksLoaded);
 // Sends the browser to the bank's own login/consent page. The random state
 // is kept in sessionStorage (this tab only) so the return can be verified
 // as the answer to *this* request — see completeBankReturn.
+// Access is closed right after every fetch (see closeBankSession), so the
+// consent only needs to outlive the login + first fetch. 1 day is the
+// backstop: if closing ever fails, the bank's consent still ends by itself.
+const OPENBANK_CONSENT_SECONDS = 24 * 60 * 60;
+// "Update all": the banks still waiting for their login, one after another
+// (each login leaves the page and comes back). This tab only.
+const OPENBANK_QUEUE_KEY = 'tradone.openbankQueue';
+
 async function startBankLogin(bank, reconnectId = null) {
   const state = randomState();
   sessionStorage.setItem(OPENBANK_PENDING_KEY, JSON.stringify({
@@ -8076,7 +8083,8 @@ async function startBankLogin(bank, reconnectId = null) {
       country: bank.country,
       redirectUrl: openbankRedirectUrl(),
       state,
-      maxConsentSeconds: bank.maxConsentSeconds || null
+      maxConsentSeconds: bank.maxConsentSeconds || null,
+      validitySeconds: OPENBANK_CONSENT_SECONDS
     }),
     timeoutMs: 30_000
   }));
@@ -8224,11 +8232,45 @@ function isConsentPastDue(conn) {
   return conn.validUntil && Date.parse(conn.validUntil) <= Date.now();
 }
 
-// Expired/revoked, or a connection that ended up with no accounts (saved
-// before empty consents were rejected) — either way only a fresh bank login
-// can fix it, so the UI offers Reconnect instead of Refresh.
+// Whether this connection's bank access is currently open — i.e. it can be
+// fetched without a new bank login. With "close after each update" that is
+// only ever true briefly: between coming back from the bank login and the
+// fetch that follows (or for a connection saved before this mode existed,
+// until its one last fetch on the next unlock).
+function bankConnectionIsOpen(conn) {
+  return conn.status === 'active' && Boolean(conn.sessionId) && !isConsentPastDue(conn);
+}
+
+// Anything that isn't open needs a bank login to update — kept under its
+// old name for the callers that ask exactly that.
 function bankConnectionNeedsReconnect(conn) {
-  return conn.status === 'expired' || isConsentPastDue(conn) || !conn.accounts.length;
+  return !bankConnectionIsOpen(conn) || !conn.accounts.length;
+}
+
+// Ends the consent at Enable Banking (and, where supported, at the bank).
+// Called right after every fetch. If it can't be reached (offline, relay
+// down), the session ID is kept with closePending so the next unlock tries
+// again — the 1-day consent validity is the backstop until then.
+async function closeBankSession(conn) {
+  if (!conn.sessionId) return;
+  try {
+    await ebFetch(`/api/eb/sessions/${encodeURIComponent(conn.sessionId)}`, { method: 'DELETE', timeoutMs: 15_000 });
+  } catch (err) {
+    // Already expired/revoked/closed at Enable Banking counts as closed.
+    if (!err.sessionExpired && err.status !== 404) {
+      conn.closePending = true;
+      return;
+    }
+  }
+  conn.sessionId = null;
+  conn.closePending = false;
+  if (conn.status === 'active') conn.status = 'closed';
+}
+
+async function retryPendingBankCloses() {
+  const pending = bankConnections.filter((c) => c.closePending && c.sessionId && !bankConnectionIsOpen(c));
+  for (const conn of pending) await closeBankSession(conn);
+  if (pending.length) await syncProfileToServer();
 }
 
 function shiftDate(isoDate, days) {
@@ -8317,11 +8359,13 @@ async function refreshBankAccount(account) {
   account.txSchema = OPENBANK_TX_SCHEMA;
 }
 
+// Fetches an OPEN connection's accounts, then closes its access straight
+// away — nothing usable is left anywhere until the next bank login.
 async function refreshBankConnection(connId) {
   const conn = bankConnections.find((c) => c.id === connId);
   if (!conn) return;
-  if (isConsentPastDue(conn)) {
-    conn.status = 'expired';
+  if (!bankConnectionIsOpen(conn)) {
+    if (conn.status === 'active') conn.status = 'expired';
   } else {
     conn.lastError = null;
     for (const account of conn.accounts) {
@@ -8339,14 +8383,65 @@ async function refreshBankConnection(connId) {
     }
     if (conn.status !== 'expired') conn.updatedAt = new Date().toISOString();
   }
+  // Close the bank access whether the fetch worked or not.
+  await closeBankSession(conn);
   await syncProfileToServer();
   refreshBankCards();
 }
 
-async function refreshAllBankConnections() {
+// Fetches (and then closes) every connection whose access is still open:
+// the one just approved at the bank, or connections saved while access was
+// kept open for 90 days — they get one last fetch and are closed.
+async function refreshOpenBankConnections() {
+  const open = bankConnections.filter(bankConnectionIsOpen);
+  if (!open.length) return;
   await withLoading(async () => {
-    for (const conn of bankConnections) await refreshBankConnection(conn.id);
+    for (const conn of open) await refreshBankConnection(conn.id);
   });
+}
+
+// Kept for older callers: "refresh all" now means "update all".
+async function refreshAllBankConnections() {
+  await updateAllBankConnections();
+}
+
+// "Update" on one connection: fetch it if its access happens to be open,
+// otherwise start the bank login — the fetch (and close) then happens
+// automatically when the browser comes back and the vault is unlocked.
+async function updateBankConnection(connId) {
+  const conn = bankConnections.find((c) => c.id === connId);
+  if (!conn) return;
+  if (bankConnectionIsOpen(conn)) {
+    await withLoading(() => refreshBankConnection(connId));
+    return;
+  }
+  await reconnectBankConnection(connId);
+}
+
+// "Update all": open ones are fetched right away; the rest need one bank
+// login each, done one after another (see continueBankUpdateQueue).
+async function updateAllBankConnections() {
+  await refreshOpenBankConnections();
+  const needLogin = bankConnections.filter((c) => !bankConnectionIsOpen(c)).map((c) => c.id);
+  if (!needLogin.length) return;
+  const [first, ...rest] = needLogin;
+  sessionStorage.setItem(OPENBANK_QUEUE_KEY, JSON.stringify(rest));
+  await reconnectBankConnection(first);
+}
+
+// After coming back from one bank login (and its fetch), offers the next
+// bank in the "Update all" queue.
+async function continueBankUpdateQueue() {
+  let queue = [];
+  try { queue = JSON.parse(sessionStorage.getItem(OPENBANK_QUEUE_KEY) || '[]'); } catch {}
+  sessionStorage.removeItem(OPENBANK_QUEUE_KEY);
+  queue = queue.filter((id) => bankConnections.some((c) => c.id === id));
+  if (!queue.length) return;
+  const [next, ...rest] = queue;
+  const conn = bankConnections.find((c) => c.id === next);
+  if (!confirm(`Next: update ${conn.bankName}? You'll approve with your bank again.`)) return;
+  sessionStorage.setItem(OPENBANK_QUEUE_KEY, JSON.stringify(rest));
+  await reconnectBankConnection(next);
 }
 
 async function reconnectBankConnection(connId) {
@@ -8356,7 +8451,8 @@ async function reconnectBankConnection(connId) {
     await startBankLogin({ name: conn.bankName, country: conn.country, maxConsentSeconds: conn.maxConsentSeconds }, conn.id);
   } catch (err) {
     sessionStorage.removeItem(OPENBANK_PENDING_KEY);
-    alert(`Could not start reconnecting ${conn.bankName}: ${err.message}`);
+    sessionStorage.removeItem(OPENBANK_QUEUE_KEY);
+    alert(`Could not start the bank login for ${conn.bankName}: ${err.message}`);
   }
 }
 
@@ -8364,9 +8460,10 @@ async function disconnectBankConnection(connId) {
   const conn = bankConnections.find((c) => c.id === connId);
   if (!conn) return;
   if (!confirm(`Disconnect ${conn.bankName}? Its accounts and fetched transactions will be removed from this device.`)) return;
-  // Best effort: also close the consent at Enable Banking/the bank. The
-  // local removal happens regardless (e.g. the session may already be dead).
-  if (conn.status === 'active' && !isConsentPastDue(conn)) {
+  // Best effort: also close the consent at Enable Banking/the bank if it's
+  // still open (normally it was already closed after the last update). The
+  // local removal happens regardless.
+  if (conn.sessionId) {
     try {
       await withLoading(() => ebFetch(`/api/eb/sessions/${encodeURIComponent(conn.sessionId)}`, { method: 'DELETE', timeoutMs: 15_000 }));
     } catch {}
@@ -8392,6 +8489,8 @@ function isEmptyBankAccount(account) {
 function visibleBankAccounts(conn) {
   return conn.accounts.filter((account) => !isEmptyBankAccount(account));
 }
+
+const OPENBANK_ACCESS_NOTE = 'Read-only access via Enable Banking, closed right after each update — nothing that can read your bank is kept. Updating again asks you to approve with your bank.';
 
 function bankCardId(conn, account) {
   return `eb-${conn.id}-${account.key}`;
@@ -8458,7 +8557,6 @@ function formatBankAmount(amount, currency) {
 }
 
 function buildBankAccountCardSpec(conn, account) {
-  const expired = conn.status === 'expired' || isConsentPastDue(conn);
   const balance = bankBalanceTotal(account.balance);
   const balanceParts = account.balance?.parts || [];
   // Multi-currency accounts list each currency's own balance first.
@@ -8495,9 +8593,8 @@ function buildBankAccountCardSpec(conn, account) {
     : '<p class="meta">No transactions fetched yet.</p>';
 
   const notes = [
-    expired ? `<p class="avanza-note loss">Reconnect needed — the access to ${escapeHtml(conn.bankName)} has expired or was revoked. Showing the last fetched data.</p>` : '',
-    conn.lastError ? `<p class="avanza-note loss">Last refresh failed: ${escapeHtml(conn.lastError)}</p>` : '',
-    '<p class="avanza-note">Read-only access via Enable Banking. You can revoke it anytime in your bank.</p>'
+    conn.lastError ? `<p class="avanza-note loss">Last update failed: ${escapeHtml(conn.lastError)}</p>` : '',
+    `<p class="avanza-note">${OPENBANK_ACCESS_NOTE}</p>`
   ].join('');
 
   return {
@@ -8509,11 +8606,9 @@ function buildBankAccountCardSpec(conn, account) {
     meta: escapeHtml([account.customName ? account.name : null, conn.bankName, account.maskedNumber].filter(Boolean).join(' · ')),
     renameId: bankCardId(conn, account),
     headlineValue: balance ? fmtCurrency(balance.amount, balance.currency) : '—',
-    headlineSub: expired ? 'Reconnect needed' : '',
-    headlineSubClass: expired ? 'loss' : '',
     detailHtml: notes + partsHtml + txHtml,
     footerNote: conn.updatedAt
-      ? `Enable Banking · ${t('common.lastUpdated').toLowerCase()} ${formatLastUpdated(conn.updatedAt)}`
+      ? `Enable Banking · ${t('common.lastUpdated').toLowerCase()} ${formatLastUpdated(conn.updatedAt)}${bankConnectionIsOpen(conn) ? '' : ' · access closed'}`
       : 'Enable Banking',
     // Native currency — render() converts each live card to the display
     // currency before adding it to the total.
@@ -8521,25 +8616,23 @@ function buildBankAccountCardSpec(conn, account) {
     currency: balance ? balance.currency : (account.currency || 'USD'),
     removeId: bankCardId(conn, account),
     removeKind: 'live',
-    reconnectAction: `${expired ? 'eb-reconnect' : 'eb-refresh'}:${conn.id}`,
-    reconnectLabel: expired ? 'Reconnect' : t('common.refresh'),
-    reconnectTitle: expired ? 'Log in to your bank again to renew read-only access' : 'Fetch the latest balance and transactions'
+    reconnectAction: `eb-update:${conn.id}`,
+    reconnectLabel: 'Update',
+    reconnectTitle: 'Approve with your bank to fetch the latest balance and transactions — access is closed again right after'
   };
 }
 
 function renderBankConnectionList() {
   openbankConnectionsEl.style.display = bankConnections.length ? '' : 'none';
   openbankConnectionList.innerHTML = bankConnections.map((conn) => {
-    const expired = bankConnectionNeedsReconnect(conn);
     const statusText = !conn.accounts.length
-      ? '<span class="loss">No accounts shared — reconnect and select an account at the bank</span>'
-      : expired
-        ? '<span class="loss">Reconnect needed</span>'
-        : [
-            conn.validUntil ? `Access until ${escapeHtml(conn.validUntil.slice(0, 10))}` : 'Connected',
-            conn.updatedAt ? `updated ${escapeHtml(formatLastUpdated(conn.updatedAt))}` : ''
-          ].filter(Boolean).join(' · ') +
-          (conn.lastError ? `<br><span class="loss">Last refresh failed: ${escapeHtml(conn.lastError)}</span>` : '');
+      ? '<span class="loss">No accounts shared — update and select an account at the bank</span>'
+      : [
+          bankConnectionIsOpen(conn) ? 'Access open (closes after the next fetch)' : 'Access closed',
+          conn.updatedAt ? `updated ${escapeHtml(formatLastUpdated(conn.updatedAt))}` : ''
+        ].filter(Boolean).join(' · ') +
+        (conn.closePending ? '<br><span class="loss">Couldn\'t close access yet — will retry next time you unlock</span>' : '') +
+        (conn.lastError ? `<br><span class="loss">Last update failed: ${escapeHtml(conn.lastError)}</span>` : '');
     return `
       <li class="openbank-connection">
         <div>
@@ -8547,10 +8640,8 @@ function renderBankConnectionList() {
           <div class="meta">${statusText}</div>
         </div>
         <div class="openbank-connection-actions">
-          ${expired
-            ? `<button type="button" class="avanza-btn" data-openbank-reconnect="${conn.id}">Reconnect</button>`
-            : `<button type="button" class="avanza-btn" data-openbank-refresh="${conn.id}">Refresh</button>`}
-          <button type="button" class="avanza-btn avanza-btn-secondary" data-openbank-disconnect="${conn.id}">Disconnect</button>
+          <button type="button" class="avanza-btn" data-openbank-update="${conn.id}" title="Approve with your bank to fetch the latest data">Update</button>
+          <button type="button" class="avanza-btn avanza-btn-secondary" data-openbank-disconnect="${conn.id}">Remove</button>
         </div>
       </li>
     `;
@@ -8560,12 +8651,11 @@ function renderBankConnectionList() {
 openbankConnectionList.addEventListener('click', (event) => {
   const btn = event.target.closest('button');
   if (!btn) return;
-  if (btn.dataset.openbankRefresh) withLoading(() => refreshBankConnection(btn.dataset.openbankRefresh));
-  else if (btn.dataset.openbankReconnect) reconnectBankConnection(btn.dataset.openbankReconnect);
+  if (btn.dataset.openbankUpdate) updateBankConnection(btn.dataset.openbankUpdate);
   else if (btn.dataset.openbankDisconnect) disconnectBankConnection(btn.dataset.openbankDisconnect);
 });
 
-openbankRefreshAllBtn.addEventListener('click', refreshAllBankConnections);
+openbankRefreshAllBtn.addEventListener('click', updateAllBankConnections);
 
 addBankBtn.addEventListener('click', () => {
   newAccountType.value = 'openbank';
@@ -8899,9 +8989,16 @@ async function loadProfileAndRestore() {
   // back from (if any), then fetch fresh balances/transactions once — on
   // unlock only, never on a background timer. Not awaited, same as the
   // Avanza/PayPal refreshes below.
-  completeBankReturn().finally(() => {
-    if (bankConnections.length) refreshAllBankConnections();
-  });
+  // With access closed after every update, the only connection that can be
+  // fetched here is one just approved at the bank (or one saved while
+  // access used to stay open — it gets a last fetch and is closed). Then
+  // any close that failed earlier is retried, and an "Update all" in
+  // progress moves on to its next bank.
+  completeBankReturn()
+    .then(() => refreshOpenBankConnections())
+    .then(() => retryPendingBankCloses())
+    .then(() => { refreshBankCards(); return continueBankUpdateQueue(); })
+    .catch((err) => console.error('Bank update after unlock failed:', err));
 
   // Cached snapshots above already got the dashboard showing something
   // immediately — these attempt a live refresh on top of that using

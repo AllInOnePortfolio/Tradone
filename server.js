@@ -556,7 +556,7 @@ app.get('/api/eb/banks', async (req, res) => {
 });
 
 app.post('/api/eb/start', limiter(15 * 60_000, 20), async (req, res) => {
-  const { bank, country, redirectUrl, state, maxConsentSeconds } = req.body || {};
+  const { bank, country, redirectUrl, state, maxConsentSeconds, validitySeconds } = req.body || {};
   if (typeof bank !== 'string' || !bank || bank.length > 200 || !/^[A-Z]{2}$/.test(String(country || ''))) {
     logStatus(req, 400);
     return res.status(400).json({ error: 'Bank and country are required.' });
@@ -569,10 +569,17 @@ app.post('/api/eb/start', limiter(15 * 60_000, 20), async (req, res) => {
     logStatus(req, 400);
     return res.status(400).json({ error: 'Missing or malformed state.' });
   }
-  // 90 days, or less if this bank caps consents shorter — asking for more
-  // than the bank allows makes Enable Banking reject the whole request.
+  // The caller may ask for a shorter consent (the page asks for 1 day: it
+  // closes access right after fetching anyway, so a short validity is just
+  // a backstop in case that close ever fails). Never more than 90 days, or
+  // than this bank allows — asking for more than the bank allows makes
+  // Enable Banking reject the whole request. At least 10 minutes, so the
+  // user has time to finish the bank login.
   const bankMax = Number(maxConsentSeconds);
-  const seconds = Number.isFinite(bankMax) && bankMax > 0 ? Math.min(EB_MAX_CONSENT_SECONDS, bankMax) : EB_MAX_CONSENT_SECONDS;
+  const requested = Number(validitySeconds);
+  let seconds = EB_MAX_CONSENT_SECONDS;
+  if (Number.isFinite(bankMax) && bankMax > 0) seconds = Math.min(seconds, bankMax);
+  if (Number.isFinite(requested) && requested > 0) seconds = Math.min(seconds, Math.max(600, requested));
   const validUntil = new Date(Date.now() + (seconds - 60) * 1000).toISOString();
   try {
     const data = await ebRequest('POST', '/auth', {

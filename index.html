@@ -475,7 +475,7 @@
                this device's encrypted vault (bankConnections), never on the
                relay. -->
           <div id="openbank-subsection" class="avanza-section" style="display:none">
-            <p class="avanza-note">Read-only access via Enable Banking. You can revoke it anytime in your bank.</p>
+            <p class="avanza-note">Read-only access via Enable Banking. It is closed right after every update, so nothing that can read your bank is kept anywhere — updating again asks you to approve with your bank.</p>
             <form id="openbank-form" class="account-form">
               <label>
                 <span>Country</span>
@@ -493,7 +493,7 @@
             <div id="openbank-connections" style="display:none">
               <div class="section-heading openbank-connections-heading">
                 <h3>Connected banks</h3>
-                <button type="button" id="openbank-refresh-all-btn" class="link-btn">Refresh</button>
+                <button type="button" id="openbank-refresh-all-btn" class="link-btn">Update all</button>
               </div>
               <ul id="openbank-connection-list" class="openbank-connection-list"></ul>
             </div>
@@ -564,11 +564,11 @@
             <p class="avanza-note">Every transaction from your connected bank accounts shows up here automatically — money out as an expense, money in as an earning. Pick a category on an entry and Tradone applies it to every similar transaction — same description, same person or company, or same shop — past and future. Your latest pick wins.</p>
             <div id="live-expense-accounts"></div>
             <div class="live-expense-actions">
-              <button type="button" id="live-expense-refresh-btn" class="avanza-btn">Refresh transactions</button>
+              <button type="button" id="live-expense-refresh-btn" class="avanza-btn">Update from banks</button>
               <button type="button" id="live-expense-connect-btn" class="avanza-btn avanza-btn-secondary">Connect a bank</button>
             </div>
             <div id="live-expense-hidden"></div>
-            <p class="avanza-note">Read-only access via Enable Banking. You can revoke it anytime in your bank.</p>
+            <p class="avanza-note">Read-only access via Enable Banking. It is closed right after every update, so nothing that can read your bank is kept anywhere — updating again asks you to approve with your bank.</p>
           </aside>
 
           <aside class="panel form-panel" id="expense-form-panel">
