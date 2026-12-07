@@ -220,7 +220,7 @@ const TRANSLATIONS = {
     'flat.currencyNote': "Values are entered in {currency} — the portfolio's current display currency. Change it with the currency switcher above the total.",
 
     'accounts.heading': 'Your accounts',
-    'accounts.sub': 'Live overview of tracked positions',
+    'accounts.sub': 'Overview of tracked positions',
     'emptyState.noAccounts': 'No accounts yet. Add your first wallet or broker above.',
 
     'news.heading': 'Portfolio news',
@@ -548,7 +548,7 @@ const TRANSLATIONS = {
     'flat.currencyNote': 'Значения вводятся в {currency} — текущей валюте отображения портфеля. Измените её переключателем валют над общей суммой.',
 
     'accounts.heading': 'Ваши счета',
-    'accounts.sub': 'Актуальный обзор отслеживаемых позиций',
+    'accounts.sub': 'Обзор отслеживаемых позиций',
     'emptyState.noAccounts': 'Пока нет счетов. Добавьте свой первый кошелёк или брокерский счёт выше.',
 
     'news.heading': 'Новости портфеля',
@@ -876,7 +876,7 @@ const TRANSLATIONS = {
     'flat.currencyNote': '数值以 {currency} 输入——即投资组合当前的显示货币。可通过总额上方的货币切换器更改。',
 
     'accounts.heading': '您的账户',
-    'accounts.sub': '已追踪持仓的实时概览',
+    'accounts.sub': '已追踪持仓概览',
     'emptyState.noAccounts': '暂无账户。请在上方添加您的第一个钱包或券商账户。',
 
     'news.heading': '投资组合新闻',
@@ -1328,16 +1328,27 @@ function cardEyeButtonHtml(id) {
 // appends ids it hasn't seen yet (so they get a stable position once the
 // user starts dragging), and drops ids for cards that no longer exist
 // (removed/disconnected accounts) so the list doesn't grow stale forever.
+// Cards appear in stages on every load (nothing while locked, then manual
+// accounts, then bank/crypto/Avanza cards as each one loads), so an id that
+// isn't on screen *right now* is kept in place, not dropped — otherwise the
+// saved order was wiped before those cards ever arrived. New cards go last.
+const CARD_ORDER_MAX = 300;
 function reconcileCardOrder(currentIds) {
-  const present = new Set(currentIds);
-  let next = cardOrder.filter((id) => present.has(id));
-  for (const id of currentIds) {
-    if (!next.includes(id)) next.push(id);
-  }
-  if (next.length !== cardOrder.length || next.some((id, i) => id !== cardOrder[i])) {
-    cardOrder = next;
-    saveCardOrder();
-  }
+  const known = new Set(cardOrder);
+  const added = currentIds.filter((id) => !known.has(id));
+  if (!added.length) return;
+  cardOrder = [...cardOrder, ...added].slice(-CARD_ORDER_MAX);
+  saveCardOrder();
+}
+
+// After a drag: the visible cards take their new sequence, while ids of
+// cards not shown at the moment keep their slots in the saved order.
+function applyVisibleCardOrder(visibleIds) {
+  const visible = new Set(visibleIds);
+  const queue = [...visibleIds];
+  const next = cardOrder.map((id) => (visible.has(id) ? queue.shift() : id));
+  cardOrder = [...next, ...queue];
+  saveCardOrder();
 }
 
 function sortByCardOrder(items, getId) {
@@ -3937,7 +3948,7 @@ function subscriptionRowHtml(s, { ended = false, dismissed = false } = {}) {
 function renderSubscriptions() {
   if (!subscriptionsBodyEl) return;
   if (!bankConnections.length) {
-    subscriptionsBodyEl.innerHTML = '<p class="avanza-note">Connect a bank (Portfolio → Add bank) and Tradone will find your subscriptions and regular bills in its transactions automatically.</p>';
+    subscriptionsBodyEl.innerHTML = '<p class="avanza-note">Connect a bank (Portfolio → Add account → Bank account) and Tradone will find your subscriptions and regular bills in its transactions automatically.</p>';
     return;
   }
   const { active, ended, overlaps, dismissed } = detectSubscriptions(liveExpenseEntries());
@@ -4740,7 +4751,7 @@ document.getElementById('live-expense-refresh-btn').addEventListener('click', as
 
 document.getElementById('live-expense-connect-btn').addEventListener('click', () => {
   goToPage('portfolio');
-  addBankBtn.click();
+  openAddBankPanel();
 });
 
 accountsList.addEventListener('click', (event) => {
@@ -5951,10 +5962,9 @@ function onDragPointerEnd(event) {
   document.body.classList.remove('dragging-active');
 
   if (placeholder.isConnected) {
-    cardOrder = [...accountsList.children]
+    applyVisibleCardOrder([...accountsList.children]
       .map((el) => (el === placeholder ? cardId : el.dataset.cardId))
-      .filter(Boolean);
-    saveCardOrder();
+      .filter(Boolean));
   }
 
   card.remove();
@@ -8551,7 +8561,6 @@ const openbankConnectBtn    = document.getElementById('openbank-connect-btn');
 const openbankConnectionsEl = document.getElementById('openbank-connections');
 const openbankConnectionList = document.getElementById('openbank-connection-list');
 const openbankRefreshAllBtn = document.getElementById('openbank-refresh-all-btn');
-const addBankBtn            = document.getElementById('add-bank-btn');
 
 let bankConnections = [];
 // country → [{name, country, logo, maxConsentSeconds}] — cached for this
@@ -9331,12 +9340,14 @@ openbankConnectionList.addEventListener('click', (event) => {
 
 openbankRefreshAllBtn.addEventListener('click', updateAllBankConnections);
 
-addBankBtn.addEventListener('click', () => {
+// Switches the Add account panel to "Bank account" and scrolls to it
+// (used by Live expenses' "Connect a bank").
+function openAddBankPanel() {
   newAccountType.value = 'openbank';
   refreshCustomSelect(newAccountType);
   updateAccountTypeView();
   openbankSubsection.scrollIntoView({ behavior: 'smooth', block: 'center' });
-});
+}
 
 // Rebuilds every bank card in liveAccounts from bankConnections (one card
 // per bank account), plus the "Connected banks" list in the Add panel.
