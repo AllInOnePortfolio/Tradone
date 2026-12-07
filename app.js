@@ -9521,7 +9521,13 @@ function showApp() {
   if (newAccountType.value === 'openbank') ensureOpenbankBanksLoaded({ quiet: true });
 }
 
+// A reload always lands on the login screen first, so the browser's own
+// "restore the last scroll position" would leave it scrolled down to
+// wherever the accounts list was — turned off, and the gate starts at the top.
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+
 function showGate() {
+  window.scrollTo(0, 0);
   appShell.style.display = 'none';
   authGate.style.display = '';
   playPopInAnimation(authGate);
