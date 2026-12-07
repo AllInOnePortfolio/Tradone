@@ -1295,6 +1295,35 @@ function saveCardOrder() {
   localStorage.setItem(CARD_ORDER_KEY, JSON.stringify(cardOrder));
 }
 
+// Cards the user switched off with the eye button: still listed, but left
+// out of the Total portfolio figure. A display preference like the card
+// order, so it lives in plain localStorage next to it.
+// User's own names for the built-in cards (vault field cardNames) — see
+// cardRenameInfo.
+let cardNames = {};
+
+const CARD_EXCLUDED_KEY = 'portfolio-card-excluded-v1';
+const excludedCardIds = new Set((() => {
+  try { return JSON.parse(localStorage.getItem(CARD_EXCLUDED_KEY) || '[]'); } catch { return []; }
+})());
+
+function toggleCardExcluded(id) {
+  if (excludedCardIds.has(id)) excludedCardIds.delete(id);
+  else excludedCardIds.add(id);
+  localStorage.setItem(CARD_EXCLUDED_KEY, JSON.stringify([...excludedCardIds]));
+}
+
+const EYE_ICON = '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2"/>';
+const EYE_OFF_ICON = `${EYE_ICON}<path d="M3 3l18 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>`;
+
+function cardEyeButtonHtml(id) {
+  const excluded = excludedCardIds.has(id);
+  const title = excluded ? 'Not counted in the total portfolio — click to count it' : 'Counted in the total portfolio — click to leave it out';
+  return `<button type="button" class="card-eye-btn${excluded ? ' off' : ''}" data-exclude-toggle="${escapeHtml(id)}" title="${title}" aria-label="${title}" aria-pressed="${excluded}">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">${excluded ? EYE_OFF_ICON : EYE_ICON}</svg>
+  </button>`;
+}
+
 // Keeps cardOrder in sync with whatever cards actually exist right now:
 // appends ids it hasn't seen yet (so they get a stable position once the
 // user starts dragging), and drops ids for cards that no longer exist
@@ -1334,7 +1363,10 @@ function sortByCardOrder(items, getId) {
 const customSelectWrappers = new Set();
 const customSelectSyncFns = new Map();
 
-function enhanceSelect(selectEl) {
+// { searchable: true } adds a "type to search" field at the top of the menu
+// (used for the long bank list): every typed word must appear in an option's
+// text, case and accents ignored; Enter picks the first match.
+function enhanceSelect(selectEl, { searchable = false, searchPlaceholder = 'Type to search' } = {}) {
   if (selectEl.dataset.enhanced) return;
   selectEl.dataset.enhanced = 'true';
   selectEl.style.display = 'none';
@@ -1359,32 +1391,88 @@ function enhanceSelect(selectEl) {
   menu.className = 'custom-select-menu';
   menu.setAttribute('role', 'listbox');
 
+  let searchInput = null;
+  let noMatchLi = null;
+  if (searchable) {
+    const searchLi = document.createElement('li');
+    searchLi.className = 'custom-select-search';
+    searchLi.setAttribute('role', 'presentation');
+    searchLi.innerHTML = `<input type="search" autocomplete="off" spellcheck="false" placeholder="${escapeHtml(searchPlaceholder)}" aria-label="${escapeHtml(searchPlaceholder)}" />`;
+    searchInput = searchLi.querySelector('input');
+    noMatchLi = document.createElement('li');
+    noMatchLi.className = 'custom-select-empty';
+    noMatchLi.setAttribute('role', 'presentation');
+    noMatchLi.textContent = 'No matches';
+    menu.append(searchLi, noMatchLi);
+  }
+
+  function applySearch() {
+    if (!searchInput) return;
+    const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    const words = fold(searchInput.value).split(/\s+/).filter(Boolean);
+    let shown = 0;
+    menu.querySelectorAll('li[data-value]').forEach((li) => {
+      // The empty "Choose…" placeholder only shows while nothing is typed.
+      const match = words.length ? li.dataset.value !== '' && words.every((w) => fold(li.textContent).includes(w)) : true;
+      li.hidden = !match;
+      if (match) shown++;
+    });
+    noMatchLi.hidden = shown > 0;
+  }
+
   function syncFromSelect() {
     const options = [...selectEl.options];
-    menu.innerHTML = options
+    const html = options
       .map((opt) => {
         const selected = opt.value === selectEl.value;
         return `<li role="option" data-value="${opt.value}" class="${selected ? 'selected' : ''}" aria-selected="${selected}">${opt.textContent}</li>`;
       })
       .join('');
+    if (searchable) {
+      menu.querySelectorAll('li[data-value]').forEach((li) => li.remove());
+      noMatchLi.insertAdjacentHTML('beforebegin', html);
+      applySearch();
+    } else {
+      menu.innerHTML = html;
+    }
     const current = options.find((opt) => opt.value === selectEl.value);
     label.textContent = current ? current.textContent : '';
   }
 
-  btn.addEventListener('click', (event) => {
-    event.stopPropagation();
-    wrapper.classList.toggle('open');
-    btn.setAttribute('aria-expanded', String(wrapper.classList.contains('open')));
-  });
-
-  menu.addEventListener('click', (event) => {
-    const li = event.target.closest('li[data-value]');
-    if (!li) return;
+  function pick(li) {
     selectEl.value = li.dataset.value;
     selectEl.dispatchEvent(new Event('change', { bubbles: true }));
     syncFromSelect();
     wrapper.classList.remove('open');
     btn.setAttribute('aria-expanded', 'false');
+  }
+
+  btn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    wrapper.classList.toggle('open');
+    const open = wrapper.classList.contains('open');
+    btn.setAttribute('aria-expanded', String(open));
+    if (open && searchInput) {
+      searchInput.value = '';
+      applySearch();
+      menu.scrollTop = 0;
+      searchInput.focus({ preventScroll: true });
+    }
+  });
+
+  searchInput?.addEventListener('input', applySearch);
+  searchInput?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    // Inside a form, Enter would otherwise submit it (e.g. "Connect bank").
+    event.preventDefault();
+    const first = menu.querySelector('li[data-value]:not([hidden])');
+    if (first) pick(first);
+  });
+
+  menu.addEventListener('click', (event) => {
+    const li = event.target.closest('li[data-value]');
+    if (!li) return;
+    pick(li);
   });
 
   wrapper.appendChild(btn);
@@ -1455,7 +1543,9 @@ function updateAccountTypeView() {
   paypalSubsection.style.display = value === 'paypal' ? '' : 'none';
   openbankSubsection.style.display = value === 'openbank' ? '' : 'none';
   // The bank list is only fetched once someone actually opens this panel.
-  if (value === 'openbank' && typeof ensureOpenbankBanksLoaded === 'function') ensureOpenbankBanksLoaded();
+  // Not while the vault is still locked (page start — "Bank account" is the
+  // default type): showApp loads it once the app is open instead.
+  if (value === 'openbank' && Vault.isUnlocked()) ensureOpenbankBanksLoaded();
   flatSubsection.style.display  = FLAT_ACCOUNT_TYPES.includes(value) ? '' : 'none';
   const showAnnualReturn = ANNUAL_RETURN_TYPES.includes(value);
   flatAnnualReturnWrap.style.display = showAnnualReturn ? '' : 'none';
@@ -3241,43 +3331,42 @@ function renderExpenseCalendar() {
   const monthStr = String(month + 1).padStart(2, '0');
   const prefix = `${year}-${monthStr}-`;
 
-  const daySums = new Map();
-  let monthSpent = 0;
-  let monthEarned = 0;
-  for (const e of activeExpenseEntries()) {
-    if (!e.date.startsWith(prefix)) continue;
-    const day = Number(e.date.slice(8, 10));
-    const sums = daySums.get(day) || { spent: 0, earned: 0 };
-    if (e.type === 'earning') { sums.earned += e.amount; monthEarned += e.amount; }
-    else { sums.spent += e.amount; monthSpent += e.amount; }
-    daySums.set(day, sums);
-  }
-
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const firstCol = calendarColumnIndex(new Date(year, month, 1).getDay());
   const todayIso = todayLocalISODate();
 
-  // One flat list of day numbers, with a leading/trailing `null` for each
-  // blank cell, padded to a multiple of 7 so it splits evenly into whole
-  // weeks — each chunk of 7 becomes one row, with its own net total tacked
-  // on as an 8th item (see the loop below).
-  const dayList = [];
-  for (let i = 0; i < firstCol; i++) dayList.push(null);
-  for (let day = 1; day <= daysInMonth; day++) dayList.push(day);
-  while (dayList.length % 7 !== 0) dayList.push(null);
+  // Whole weeks: the first row starts with the previous month's last days
+  // and the last row ends with the next month's first days, shown dimmed
+  // (.outside). Their amounts count toward that row's week total, so a
+  // week split across two months still adds up to the full week — but the
+  // month total next to the title counts only this month's own days.
+  const gridStart = shiftDate(`${prefix}01`, -firstCol);
+  const cellCount = Math.ceil((firstCol + daysInMonth) / 7) * 7;
+  const gridEnd = shiftDate(gridStart, cellCount - 1);
+
+  const daySums = new Map();
+  let monthSpent = 0;
+  let monthEarned = 0;
+  for (const e of activeExpenseEntries()) {
+    if (e.date < gridStart || e.date > gridEnd) continue;
+    const sums = daySums.get(e.date) || { spent: 0, earned: 0 };
+    const inMonth = e.date.startsWith(prefix);
+    if (e.type === 'earning') { sums.earned += e.amount; if (inMonth) monthEarned += e.amount; }
+    else { sums.spent += e.amount; if (inMonth) monthSpent += e.amount; }
+    daySums.set(e.date, sums);
+  }
 
   let cells = '';
-  for (let weekStartIdx = 0; weekStartIdx < dayList.length; weekStartIdx += 7) {
+  for (let weekStartIdx = 0; weekStartIdx < cellCount; weekStartIdx += 7) {
     let weekSpent = 0;
     let weekEarned = 0;
-    for (const day of dayList.slice(weekStartIdx, weekStartIdx + 7)) {
-      if (day == null) {
-        cells += `<div class="expense-calendar-day expense-calendar-day-empty"></div>`;
-        continue;
-      }
-      const iso = `${year}-${monthStr}-${String(day).padStart(2, '0')}`;
-      const sums = daySums.get(day);
+    for (let i = weekStartIdx; i < weekStartIdx + 7; i++) {
+      const iso = shiftDate(gridStart, i);
+      const day = Number(iso.slice(8, 10));
+      const outside = !iso.startsWith(prefix);
+      const sums = daySums.get(iso);
       const classes = ['expense-calendar-day'];
+      if (outside) classes.push('outside');
       if (iso === todayIso) classes.push('today');
       let amountHtml = '';
       if (sums) {
@@ -3289,12 +3378,15 @@ function renderExpenseCalendar() {
         amountHtml = `<span class="expense-calendar-day-amount ${gainClass(net)}">${amountLabel}</span>`;
       }
       // A day with entries is clickable (and keyboard-focusable): it scrolls
-      // the Entries list below to that day — see scrollToExpenseDay.
-      const dayAttrs = sums
-        ? ` data-cal-day="${iso}" role="button" tabindex="0" title="Show entries for ${parseISODateLocal(iso).toLocaleDateString('en-US', { dateStyle: 'medium' })}"`
-        : '';
+      // the Entries list below to that day — see scrollToExpenseDay. Dimmed
+      // days of the next/previous month aren't in this month's list, so
+      // they only get a tooltip.
+      const dateLabel = parseISODateLocal(iso).toLocaleDateString('en-US', { dateStyle: 'medium' });
+      const dayAttrs = !sums ? ''
+        : outside ? ` title="${dateLabel} — counted in this week's total, not in the month's"`
+        : ` data-cal-day="${iso}" role="button" tabindex="0" title="Show entries for ${dateLabel}"`;
       cells += `
-        <div class="${classes.join(' ')}" style="animation-delay:${day * 10}ms"${dayAttrs}>
+        <div class="${classes.join(' ')}" style="animation-delay:${i * 10}ms"${dayAttrs}>
           <span class="expense-calendar-day-number">${day}</span>
           ${amountHtml}
         </div>
@@ -3487,20 +3579,75 @@ function renderExpenseEntriesByCategory(periodExpenses) {
     .join('');
 }
 
-function renderExpenseEntries(periodExpenses) {
-  expenseEntriesSubEl.textContent = t(
-    expenseEntriesSort === 'category' ? 'expenses.entriesSubByCategory' : 'expenses.entriesSub'
-  );
+// Search box above Entries: while it has text, the list shows every entry
+// (all dates, expenses and earnings) whose name matches — description,
+// person/company paid, account, bank or category. Every typed word must
+// appear; case and accents are ignored ("cafe" finds "Café"). Not saved:
+// it starts empty on each visit.
+const expenseEntriesSearchInput = document.getElementById('expense-entries-search');
+let expenseEntriesQuery = '';
+let lastPeriodEntries = [];
 
-  if (!periodExpenses.length) {
-    expensesListEl.innerHTML = `<p class="empty-state">${t('emptyState.noExpenses')}</p>`;
+function foldForSearch(text) {
+  return String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+function expenseEntrySearchText(e) {
+  const { type, cat } = expenseEntryTypeAndCategory(e);
+  return foldForSearch([e.description, e.counterparty, e.accountLabel, e.bankName, categoryLabel(cat, type)].filter(Boolean).join(' '));
+}
+
+function searchExpenseEntries(entries, query) {
+  const words = foldForSearch(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return entries;
+  return entries.filter((e) => {
+    const text = expenseEntrySearchText(e);
+    return words.every((w) => text.includes(w));
+  });
+}
+
+function renderExpenseEntries(periodExpenses) {
+  lastPeriodEntries = periodExpenses;
+  const query = expenseEntriesQuery.trim();
+  let entries = periodExpenses;
+
+  if (query) {
+    entries = searchExpenseEntries(activeExpenseEntries(), query);
+    const spent = entries.filter((e) => e.type !== 'earning').reduce((sum, e) => sum + e.amount, 0);
+    const received = entries.filter((e) => e.type === 'earning').reduce((sum, e) => sum + e.amount, 0);
+    expenseEntriesSubEl.textContent = entries.length
+      ? `${entries.length} ${entries.length === 1 ? 'match' : 'matches'}, all dates`
+        + (spent ? ` · spent ${fmtCurrency(spent, 'USD')}` : '')
+        + (received ? ` · received ${fmtCurrency(received, 'USD')}` : '')
+      : 'No matches, all dates';
+  } else {
+    expenseEntriesSubEl.textContent = t(
+      expenseEntriesSort === 'category' ? 'expenses.entriesSubByCategory' : 'expenses.entriesSub'
+    );
+  }
+
+  if (!entries.length) {
+    expensesListEl.innerHTML = query
+      ? `<p class="empty-state">Nothing matches “${escapeHtml(query)}”.</p>`
+      : `<p class="empty-state">${t('emptyState.noExpenses')}</p>`;
     return;
   }
 
   expensesListEl.innerHTML = expenseEntriesSort === 'category'
-    ? renderExpenseEntriesByCategory(periodExpenses)
-    : renderEntriesByDay(periodExpenses);
+    ? renderExpenseEntriesByCategory(entries)
+    : renderEntriesByDay(entries);
 }
+
+expenseEntriesSearchInput?.addEventListener('input', () => {
+  expenseEntriesQuery = expenseEntriesSearchInput.value;
+  renderExpenseEntries(lastPeriodEntries);
+});
+expenseEntriesSearchInput?.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || !expenseEntriesSearchInput.value) return;
+  expenseEntriesSearchInput.value = '';
+  expenseEntriesQuery = '';
+  renderExpenseEntries(lastPeriodEntries);
+});
 
 function renderExpenses() {
   updateExpenseCurrencyHint();
@@ -3566,6 +3713,337 @@ expensesListEl.addEventListener('click', (event) => {
   }
   syncProfileToServer();
   renderExpenses();
+});
+
+// ── Subscription & recurring payment detection ──────────────────────────────
+// Pure code, no AI: finds payments in Live expenses that repeat on a regular
+// cycle with a steady amount. Steps:
+//   1. group expenses by known merchant, else counterparty, else description
+//      (same keys as the category rules), and by currency
+//   2. one "charge" per day per group (several same-day payments are summed)
+//   3. the median gap between charges must match a cycle (weekly … yearly),
+//      and most gaps must fall inside that cycle's range
+//   4. the amount must be steady — within 5% ("fixed"), or within 35% for a
+//      very regular monthly-or-longer bill like electricity ("varies")
+//   5. enough charges to be sure: 4 for weekly/biweekly, 3 for monthly; 2
+//      when the service is a known subscription brand, the amounts are
+//      identical, or the cycle is quarterly or longer
+// Groceries/dining with varying amounts never qualify — frequent, not fixed.
+
+const SUBSCRIPTION_CYCLES = [
+  { id: 'weekly', label: 'Weekly', days: 7, min: 5, max: 9, minCharges: 4 },
+  { id: 'biweekly', label: 'Every 2 weeks', days: 14, min: 12, max: 17, minCharges: 4 },
+  { id: 'monthly', label: 'Monthly', days: 30.44, min: 26, max: 35, minCharges: 3 },
+  { id: 'bimonthly', label: 'Every 2 months', days: 60.9, min: 55, max: 67, minCharges: 2 },
+  { id: 'quarterly', label: 'Quarterly', days: 91.3, min: 80, max: 100, minCharges: 2 },
+  { id: 'halfyearly', label: 'Every 6 months', days: 182.6, min: 165, max: 200, minCharges: 2 },
+  { id: 'yearly', label: 'Yearly', days: 365.25, min: 340, max: 390, minCharges: 2 }
+];
+
+// Known subscription brands — fewer charges needed to be sure — and which
+// of them do the same job (two of the same family = an overlap worth
+// flagging). Matched as whole words in the group's normalized name.
+const SUBSCRIPTION_FAMILIES = {
+  'video streaming': ['netflix', 'hbo', 'hbo max', 'disney', 'viaplay', 'prime video', 'cmore', 'c more', 'apple tv', 'discovery', 'skyshowtime', 'paramount'],
+  'music streaming': ['spotify', 'tidal', 'deezer', 'apple music', 'youtube music', 'soundcloud'],
+  'audiobooks': ['storytel', 'bookbeat', 'nextory', 'audible', 'kindle unlimited'],
+  'gyms': ['sats', 'friskis', 'nordic wellness', 'actic', 'fitness24seven', 'gym'],
+  'cloud storage': ['icloud', 'google one', 'dropbox', 'onedrive'],
+  'news': ['dn', 'svd', 'aftonbladet plus', 'expressen premium', 'nyt', 'economist']
+};
+const SUBSCRIPTION_BRAND_WORDS = ['youtube premium', 'chatgpt', 'openai', 'claude', 'anthropic', 'adobe', 'microsoft', 'office', 'playstation plus', 'xbox game pass', 'nintendo online', 'patreon', 'twitch', 'duolingo', 'linkedin premium', 'tinder', 'bumble', 'hinge', 'headspace', 'calm', 'canva', 'notion', 'github'];
+
+function subscriptionFamilyOf(name) {
+  const padded = ` ${name} `;
+  for (const [family, words] of Object.entries(SUBSCRIPTION_FAMILIES)) {
+    if (words.some((w) => padded.includes(` ${w} `))) return family;
+  }
+  return null;
+}
+
+function isKnownSubscriptionBrand(name) {
+  const padded = ` ${name} `;
+  return Boolean(subscriptionFamilyOf(name)) || SUBSCRIPTION_BRAND_WORDS.some((w) => padded.includes(` ${w} `));
+}
+
+function median(values) {
+  const s = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+function titleCase(text) {
+  return text.replace(/\b\p{L}/gu, (c) => c.toUpperCase());
+}
+
+// → { active: [...], ended: [...], overlaps: [...], dismissed: [...] }
+// Each subscription: { key, name, category, cycle, amount, currency,
+// amountType: 'fixed'|'varies', monthlyUSD, yearlyUSD, lastDate, nextDate,
+// charges, priceChange: {from, to} | null, accountLabel, family }.
+function detectSubscriptions(entries, todayIso = todayLocalISODate()) {
+  const groups = new Map();
+  for (const e of entries) {
+    if (e.type !== 'expense' || e.pending) continue;
+    const s = e.similarity || {};
+    const base = s.merchant ? `m:${s.merchant}` : s.counterparty ? `cp:${s.counterparty}` : s.desc ? `d:${s.desc}` : null;
+    if (!base) continue;
+    const key = `${base}|${e.amountCurrency}`;
+    if (!groups.has(key)) groups.set(key, { key, nameKey: s.merchant || s.counterparty || s.desc, entries: [] });
+    groups.get(key).entries.push(e);
+  }
+
+  const dismissed = new Set(liveExpenseSettings.notSubscriptions);
+  const found = [];
+  for (const g of groups.values()) {
+    // One charge per day (same-day payments summed).
+    const byDay = new Map();
+    for (const e of g.entries) byDay.set(e.date, (byDay.get(e.date) || 0) + e.amountOriginal);
+    const charges = [...byDay.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([date, amount]) => ({ date, amount }));
+    if (charges.length < 2) continue;
+
+    const gaps = charges.slice(1).map((c, i) => daysBetween(charges[i].date, c.date));
+    const gap = median(gaps);
+    const cycle = SUBSCRIPTION_CYCLES.find((c) => gap >= c.min && gap <= c.max);
+    if (!cycle) continue;
+    const regularShare = gaps.filter((d) => d >= cycle.min && d <= cycle.max).length / gaps.length;
+    if (regularShare < 0.6) continue;
+
+    const recent = charges.slice(-6).map((c) => c.amount);
+    const typical = median(recent);
+    if (!(typical > 0)) continue;
+    const spread = Math.max(...recent.map((a) => Math.abs(a - typical) / typical));
+    // A price change (steady at one amount, then the latest charge at a new
+    // one) still counts as a fixed-price subscription — flagged, not dropped.
+    const last = charges[charges.length - 1];
+    const before = recent.slice(0, -1);
+    const beforeTypical = median(before);
+    const beforeSteady = Math.max(...before.map((a) => Math.abs(a - beforeTypical) / beforeTypical)) <= 0.05;
+    const stepRatio = Math.abs(last.amount - beforeTypical) / beforeTypical;
+    const priceStep = beforeSteady && stepRatio > 0.02 && stepRatio <= 0.6;
+    const fixed = spread <= 0.05 || priceStep;
+    const longCycle = cycle.days >= 28;
+    if (!fixed && !(longCycle && spread <= 0.35 && regularShare >= 0.8)) continue;
+
+    const latest = g.entries.reduce((a, b) => (a.date > b.date ? a : b));
+    if (!fixed && (latest.category === 'groceries' || latest.category === 'dining')) continue;
+
+    const nameNorm = g.nameKey || '';
+    const known = isKnownSubscriptionBrand(nameNorm);
+    // Identical amounts are strong evidence (rent, a fixed Swish) — but not
+    // in shopping/groceries/dining, where buying the same thing twice a
+    // month apart is just a coincidence.
+    const identical = recent.every((a) => Math.abs(a - recent[0]) < 0.005)
+      && !['shopping', 'groceries', 'dining'].includes(latest.category);
+    const minCharges = known || identical ? 2 : cycle.minCharges;
+    if (charges.length < minCharges) continue;
+
+    const priceChange = fixed && priceStep ? { from: beforeTypical, to: last.amount } : null;
+    const amount = fixed ? last.amount : typical;
+    const monthlyNative = amount * (30.44 / cycle.days);
+    const overdueDays = daysBetween(last.date, todayIso);
+    const ended = overdueDays > cycle.days * 1.5 + 5;
+
+    // Known merchant → its name ("Spotify", short ones in capitals: "HSB");
+    // a person/company paid → their name as the bank gives it; otherwise
+    // the latest transaction text.
+    const rawName = g.key.startsWith('m:')
+      ? (nameNorm.length <= 4 ? nameNorm.toUpperCase() : titleCase(nameNorm))
+      : g.key.startsWith('cp:')
+        ? (latest.counterparty || titleCase(nameNorm))
+        : (latest.description || titleCase(nameNorm));
+    found.push({
+      key: g.key,
+      // The AI-simplified name once there is one (cleanSubscriptionNames).
+      name: liveExpenseSettings.subscriptionNames?.[rawName] || rawName,
+      rawName,
+      // Counterparty groups are often private people (a Swish to a friend):
+      // their names are never sent to the AI.
+      aiNameable: !g.key.startsWith('cp:'),
+      category: latest.category,
+      cycle,
+      amount,
+      currency: latest.amountCurrency,
+      amountType: fixed ? 'fixed' : 'varies',
+      monthlyUSD: convertToUSD(monthlyNative, latest.amountCurrency),
+      yearlyUSD: convertToUSD(monthlyNative * 12, latest.amountCurrency),
+      lastDate: last.date,
+      nextDate: ended ? null : shiftDate(last.date, Math.round(cycle.days)),
+      charges: charges.length,
+      priceChange,
+      accountLabel: latest.accountLabel,
+      family: subscriptionFamilyOf(nameNorm),
+      ended
+    });
+  }
+
+  const visible = found.filter((s) => !dismissed.has(s.key));
+  const active = visible.filter((s) => !s.ended).sort((a, b) => b.monthlyUSD - a.monthlyUSD);
+  const endedList = visible.filter((s) => s.ended).sort((a, b) => (a.lastDate < b.lastDate ? 1 : -1));
+  const families = new Map();
+  for (const s of active) {
+    if (!s.family) continue;
+    if (!families.has(s.family)) families.set(s.family, []);
+    families.get(s.family).push(s);
+  }
+  const overlaps = [...families.entries()].filter(([, list]) => list.length > 1).map(([family, list]) => ({ family, subs: list }));
+  return { active, ended: endedList, overlaps, dismissed: found.filter((s) => dismissed.has(s.key)) };
+}
+
+const subscriptionsBodyEl = document.getElementById('subscriptions-body');
+
+function formatShortDate(iso) {
+  return parseISODateLocal(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+function relativeDaysLabel(iso) {
+  const days = daysBetween(todayLocalISODate(), iso);
+  if (days === 0) return 'today';
+  if (days === 1) return 'tomorrow';
+  if (days < 0) return `${-days} day${days === -1 ? '' : 's'} ago`;
+  return `in ${days} days`;
+}
+
+function subscriptionRowHtml(s, { ended = false, dismissed = false } = {}) {
+  const catMap = categoryMapForType('expense');
+  const cat = catMap.get(s.category) || catMap.get('other');
+  const amountLabel = `${s.amountType === 'varies' ? '≈ ' : ''}${escapeHtml(formatBankAmount(s.amount, s.currency))}`;
+  const tags = [
+    `<span class="subscription-tag">${escapeHtml(s.cycle.label)}</span>`,
+    s.amountType === 'varies' ? '<span class="subscription-tag" title="The amount changes a little each time, like an electricity bill">varies</span>' : '',
+    s.priceChange ? `<span class="subscription-tag ${s.priceChange.to > s.priceChange.from ? 'loss' : 'gain'}" title="Was ${escapeHtml(formatBankAmount(s.priceChange.from, s.currency))}">price ${s.priceChange.to > s.priceChange.from ? 'up' : 'down'} ${Math.round(Math.abs(s.priceChange.to - s.priceChange.from) / s.priceChange.from * 100)}%</span>` : ''
+  ].join('');
+  const when = ended
+    ? `last charged ${escapeHtml(formatShortDate(s.lastDate))}`
+    : s.nextDate ? `next ${escapeHtml(formatShortDate(s.nextDate))} (${relativeDaysLabel(s.nextDate)})` : '';
+  const action = dismissed
+    ? `<button type="button" class="link-btn" data-subscription-undo="${escapeHtml(s.key)}">Undo</button>`
+    : `<button type="button" class="link-btn subscription-dismiss" data-subscription-dismiss="${escapeHtml(s.key)}" title="Not a subscription — stop listing it">Not a subscription</button>`;
+  return `
+    <li class="subscription-row${ended ? ' ended' : ''}">
+      ${categorySwatchHtml(cat)}
+      <div class="subscription-main">
+        <div class="subscription-name"><span${s.name !== s.rawName ? ` title="On your statement: ${escapeHtml(s.rawName)}"` : ''}>${escapeHtml(s.name)}</span> ${tags}</div>
+        <div class="meta">${escapeHtml(categoryLabel(cat, 'expense'))} · ${escapeHtml(s.accountLabel)} · ${s.charges} charges${when ? ` · ${when}` : ''}</div>
+      </div>
+      <div class="subscription-amounts">
+        <span class="subscription-amount">${amountLabel}</span>
+        <span class="meta">${fmtCurrency(s.monthlyUSD, 'USD')}/mo · ${fmtCurrency(s.yearlyUSD, 'USD')}/yr</span>
+      </div>
+      ${action}
+    </li>
+  `;
+}
+
+function renderSubscriptions() {
+  if (!subscriptionsBodyEl) return;
+  if (!bankConnections.length) {
+    subscriptionsBodyEl.innerHTML = '<p class="avanza-note">Connect a bank (Portfolio → Add bank) and Tradone will find your subscriptions and regular bills in its transactions automatically.</p>';
+    return;
+  }
+  const { active, ended, overlaps, dismissed } = detectSubscriptions(liveExpenseEntries());
+  const monthly = active.reduce((sum, s) => sum + s.monthlyUSD, 0);
+  const upcoming = active.filter((s) => s.nextDate && daysBetween(todayLocalISODate(), s.nextDate) >= 0 && daysBetween(todayLocalISODate(), s.nextDate) <= 7);
+  const increases = active.filter((s) => s.priceChange && s.priceChange.to > s.priceChange.from);
+
+  const insights = [
+    ...overlaps.map((o) => `<li>You pay for <strong>${o.subs.length} ${escapeHtml(o.family)}</strong> services — ${o.subs.map((s) => escapeHtml(s.name)).join(', ')} — <strong>${fmtCurrency(o.subs.reduce((sum, s) => sum + s.monthlyUSD, 0), 'USD')}/month</strong> together.</li>`),
+    ...increases.map((s) => `<li><strong>${escapeHtml(s.name)}</strong> went up from ${escapeHtml(formatBankAmount(s.priceChange.from, s.currency))} to ${escapeHtml(formatBankAmount(s.priceChange.to, s.currency))} — ${fmtCurrency(convertToUSD((s.priceChange.to - s.priceChange.from) * (365.25 / s.cycle.days), s.currency), 'USD')} more per year.</li>`),
+    ...(upcoming.length ? [`<li>Coming up in the next 7 days: ${upcoming.map((s) => `<strong>${escapeHtml(s.name)}</strong> ${escapeHtml(formatBankAmount(s.amount, s.currency))} ${relativeDaysLabel(s.nextDate)}`).join(', ')}.</li>`] : [])
+  ];
+
+  subscriptionsBodyEl.innerHTML = `
+    <div class="stats-cards subscription-stats">
+      <div class="stat-card"><div class="stat-label">Active</div><div class="stat-value">${active.length}</div></div>
+      <div class="stat-card"><div class="stat-label">Per month</div><div class="stat-value">${fmtCurrency(monthly, 'USD')}</div></div>
+      <div class="stat-card"><div class="stat-label">Per year</div><div class="stat-value">${fmtCurrency(monthly * 12, 'USD')}</div></div>
+    </div>
+    ${insights.length ? `<ul class="subscription-insights">${insights.join('')}</ul>` : ''}
+    ${active.length
+      ? `<ul class="subscription-list">${active.map((s) => subscriptionRowHtml(s)).join('')}</ul>`
+      : '<p class="avanza-note">No regular payments found yet. They show up once the same payment has repeated on a regular cycle a few times.</p>'}
+    ${ended.length ? `
+      <details class="restore-list">
+        <summary>Possibly cancelled (${ended.length})</summary>
+        <p class="avanza-note">These used to repeat but the last expected charge hasn't come.</p>
+        <ul class="subscription-list">${ended.map((s) => subscriptionRowHtml(s, { ended: true })).join('')}</ul>
+      </details>` : ''}
+    ${dismissed.length ? `
+      <details class="restore-list">
+        <summary>Marked "not a subscription" (${dismissed.length})</summary>
+        <ul class="subscription-list">${dismissed.map((s) => subscriptionRowHtml(s, { ended: s.ended, dismissed: true })).join('')}</ul>
+      </details>` : ''}
+  `;
+  cleanSubscriptionNames([...active, ...ended]);
+}
+
+// Short names for detected subscriptions ("SPOTIFY P1A2B3 STOCKHOLM" →
+// "Spotify") from the relay's /api/ai/clean-names (cheapest Claude model).
+// Only names not yet in the vault's cache are sent, each at most once per
+// visit, with long digit/reference codes removed first; amounts, dates and
+// accounts never leave the device. If the relay has no AI configured or is
+// unreachable, the code-made names simply stay.
+const subscriptionNamesTried = new Set();
+let subscriptionNamesBusy = false;
+
+function maskNameForAI(name) {
+  return name
+    .split(/\s+/)
+    .filter((w) => !(/\d{3,}/.test(w) || (/\d/.test(w) && /\p{L}/u.test(w) && w.length >= 5)))
+    .join(' ')
+    .trim();
+}
+
+async function cleanSubscriptionNames(subs) {
+  if (subscriptionNamesBusy) return;
+  const cache = liveExpenseSettings.subscriptionNames || {};
+  const raws = [...new Set(subs.filter((s) => s.aiNameable && !cache[s.rawName] && !subscriptionNamesTried.has(s.rawName)).map((s) => s.rawName))].slice(0, 40);
+  if (!raws.length) return;
+  raws.forEach((r) => subscriptionNamesTried.add(r));
+  const masked = new Map(); // masked text sent → raw names it stands for
+  for (const raw of raws) {
+    const m = maskNameForAI(raw).slice(0, 120);
+    if (!m) continue;
+    if (!masked.has(m)) masked.set(m, []);
+    masked.get(m).push(raw);
+  }
+  if (!masked.size) return;
+  subscriptionNamesBusy = true;
+  try {
+    const res = await fetch(`${API_BASE}/api/ai/clean-names`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ names: [...masked.keys()] }),
+      signal: AbortSignal.timeout(40_000)
+    });
+    if (!res.ok) return;
+    const { names } = await res.json();
+    let changed = false;
+    for (const [m, rawList] of masked) {
+      const clean = typeof names?.[m] === 'string' ? names[m].trim() : '';
+      if (!clean) continue;
+      for (const raw of rawList) { cache[raw] = clean; changed = true; }
+    }
+    if (!changed) return;
+    liveExpenseSettings.subscriptionNames = cache;
+    syncProfileToServer();
+    renderSubscriptions();
+  } catch {
+    // Offline or relay asleep — keep the code-made names; retried next visit.
+  } finally {
+    subscriptionNamesBusy = false;
+  }
+}
+
+subscriptionsBodyEl?.addEventListener('click', (event) => {
+  const dismissBtn = event.target.closest('[data-subscription-dismiss]');
+  const undoBtn = event.target.closest('[data-subscription-undo]');
+  if (!dismissBtn && !undoBtn) return;
+  const list = new Set(liveExpenseSettings.notSubscriptions);
+  if (dismissBtn) list.add(dismissBtn.dataset.subscriptionDismiss);
+  else list.delete(undoBtn.dataset.subscriptionUndo);
+  liveExpenseSettings.notSubscriptions = [...list];
+  syncProfileToServer();
+  renderSubscriptions();
 });
 
 // ── Recently deleted (manual expenses) ──────────────────────────────────────
@@ -3659,7 +4137,13 @@ function normalizeLiveSettings(raw) {
   return {
     categories: raw?.categories && typeof raw.categories === 'object' ? raw.categories : {},
     rules: raw?.rules && typeof raw.rules === 'object' ? raw.rules : {},
-    hidden: Array.isArray(raw?.hidden) ? raw.hidden : []
+    hidden: Array.isArray(raw?.hidden) ? raw.hidden : [],
+    // Recurring-payment groups the user marked "not a subscription" (see
+    // detectSubscriptions), by group key.
+    notSubscriptions: Array.isArray(raw?.notSubscriptions) ? raw.notSubscriptions : [],
+    // AI-simplified subscription names, { [raw name]: short name } — see
+    // cleanSubscriptionNames. Cached so each name is sent only once.
+    subscriptionNames: raw?.subscriptionNames && typeof raw.subscriptionNames === 'object' ? raw.subscriptionNames : {}
   };
 }
 
@@ -4013,6 +4497,7 @@ function liveExpenseEntries({ includeHidden = false } = {}) {
           accountLabel: [bankAccountDisplayName(conn, account), account.maskedNumber].filter(Boolean).join(' '),
           bankName: conn.bankName,
           normDescription: norm,
+          counterparty: tx.counterparty || null,
           similarity,
           autoSource: auto?.source || null
         });
@@ -4027,9 +4512,9 @@ function renderLiveExpenseEntryCard(e) {
   const label = categoryLabel(cat, type);
   const dateLabel = parseISODateLocal(e.date).toLocaleDateString('en-US', { dateStyle: 'medium' });
   const amountLabel = `${type === 'earning' ? '+' : ''}${formatEnteredCurrency(e.amount, e.amountOriginal, e.amountCurrency)}`;
-  const options = categoriesForType(type)
-    .map((c) => `<option value="${escapeHtml(c.value)}"${c.value === cat.value ? ' selected' : ''}>${escapeHtml(categoryLabel(c, type))}</option>`)
-    .join('');
+  const autoTitle = e.autoSource === 'mcc'
+    ? "Set automatically from the bank's merchant category code"
+    : 'Set automatically from the merchant name';
   return `
     <article class="account-card" data-expense-id="${escapeHtml(e.id)}" data-expense-date="${escapeHtml(e.date)}">
       <div class="expense-entry-row">
@@ -4038,8 +4523,14 @@ function renderLiveExpenseEntryCard(e) {
           <h3>${escapeHtml(e.description || label)}</h3>
           <div class="meta">${escapeHtml(e.accountLabel)}${e.bankName && e.bankName !== e.accountLabel ? ` &middot; ${escapeHtml(e.bankName)}` : ''} &middot; ${dateLabel}${e.pending ? ' &middot; <span title="A card reservation — replaced by the final charge when it arrives">reserved</span>' : ''}</div>
           <div class="live-expense-category-row">
-            <select class="live-expense-category-select" data-entry-id="${escapeHtml(e.id)}" aria-label="Category">${options}</select>
-            ${e.autoSource ? `<span class="live-expense-auto-badge" title="${e.autoSource === 'mcc' ? "Set automatically from the bank's merchant category code" : 'Set automatically from the merchant name'} — pick a category to change it">auto</span>` : ''}
+            <button type="button" class="category-chip" data-entry-id="${escapeHtml(e.id)}" aria-haspopup="listbox" aria-expanded="false" title="Change category${e.autoSource ? ` (${autoTitle.toLowerCase()})` : ''}">
+              ${categorySwatchHtml(cat)}
+              <span class="category-chip-label">${escapeHtml(label)}</span>
+              ${e.autoSource ? '<span class="live-expense-auto-badge">auto</span>' : ''}
+              <svg class="dropdown-chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
           </div>
         </div>
         <span class="account-card-value ${type === 'earning' ? 'gain' : ''}">${amountLabel}</span>
@@ -4058,12 +4549,10 @@ function renderLiveExpenseEntryCard(e) {
 // becomes the category of every similar transaction, past and future (see
 // liveCategoryFor). Only an entry with no usable key at all is stored by
 // its own id.
-expensesListEl.addEventListener('change', (event) => {
-  const select = event.target.closest('.live-expense-category-select');
-  if (!select) return;
-  const entry = liveExpenseEntries({ includeHidden: true }).find((e) => e.id === select.dataset.entryId);
+function applyLiveCategoryPick(entryId, value) {
+  const entry = liveExpenseEntries({ includeHidden: true }).find((e) => e.id === entryId);
   if (!entry) return;
-  const pick = { c: select.value, t: Date.now() };
+  const pick = { c: value, t: Date.now() };
   const { desc, counterparty, merchant } = entry.similarity || {};
   const rules = { ...liveExpenseSettings.rules };
   if (desc) rules[`${entry.type}:${desc}`] = pick;
@@ -4073,7 +4562,92 @@ expensesListEl.addEventListener('change', (event) => {
   liveExpenseSettings.categories = { ...liveExpenseSettings.categories, [entry.id]: pick };
   syncProfileToServer();
   renderExpenses();
+}
+
+// ── Category chip menu (Live expenses entries) ──────────────────────────────
+// One shared popup for every entry's category chip, attached to <body> and
+// positioned next to the clicked chip — so it's never clipped by the entry
+// card or the scrolling list, and the list can be re-rendered freely.
+// Styled like the app's other dropdowns (.custom-select-menu).
+const categoryPickerEl = document.createElement('ul');
+categoryPickerEl.className = 'custom-select-menu category-picker-menu';
+categoryPickerEl.setAttribute('role', 'listbox');
+document.body.appendChild(categoryPickerEl);
+let categoryPickerChip = null;
+
+function closeCategoryPicker() {
+  if (!categoryPickerChip) return;
+  categoryPickerChip.setAttribute('aria-expanded', 'false');
+  categoryPickerChip.classList.remove('open');
+  categoryPickerChip = null;
+  categoryPickerEl.classList.remove('open');
+}
+
+function openCategoryPicker(chip) {
+  const entry = liveExpenseEntries({ includeHidden: true }).find((e) => e.id === chip.dataset.entryId);
+  if (!entry) return;
+  const { type, cat } = expenseEntryTypeAndCategory(entry);
+  categoryPickerEl.innerHTML = categoriesForType(type).map((c) => `
+    <li role="option" tabindex="-1" data-value="${escapeHtml(c.value)}" class="${c.value === cat.value ? 'selected' : ''}" aria-selected="${c.value === cat.value}">
+      ${categorySwatchHtml(c)}<span>${escapeHtml(categoryLabel(c, type))}</span>
+    </li>
+  `).join('');
+  categoryPickerChip = chip;
+  chip.setAttribute('aria-expanded', 'true');
+  chip.classList.add('open');
+
+  // Below the chip, or above it when there isn't room underneath.
+  const rect = chip.getBoundingClientRect();
+  const menuWidth = Math.max(200, rect.width);
+  categoryPickerEl.style.width = `${menuWidth}px`;
+  categoryPickerEl.style.left = `${Math.min(rect.left, window.innerWidth - menuWidth - 8)}px`;
+  categoryPickerEl.classList.add('open');
+  const menuHeight = categoryPickerEl.offsetHeight;
+  const below = rect.bottom + 6;
+  categoryPickerEl.style.top = `${below + menuHeight > window.innerHeight - 8 ? Math.max(8, rect.top - 6 - menuHeight) : below}px`;
+  (categoryPickerEl.querySelector('li.selected') || categoryPickerEl.querySelector('li'))?.focus({ preventScroll: true });
+}
+
+expensesListEl.addEventListener('click', (event) => {
+  const chip = event.target.closest('.category-chip');
+  if (!chip) return;
+  event.stopPropagation();
+  if (categoryPickerChip === chip) closeCategoryPicker();
+  else {
+    closeCategoryPicker();
+    openCategoryPicker(chip);
+  }
 });
+
+categoryPickerEl.addEventListener('click', (event) => {
+  const li = event.target.closest('li[data-value]');
+  if (!li || !categoryPickerChip) return;
+  const entryId = categoryPickerChip.dataset.entryId;
+  closeCategoryPicker();
+  applyLiveCategoryPick(entryId, li.dataset.value);
+});
+
+categoryPickerEl.addEventListener('keydown', (event) => {
+  const items = [...categoryPickerEl.querySelectorAll('li')];
+  const i = items.indexOf(document.activeElement);
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    items[(i + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus({ preventScroll: true });
+  } else if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    document.activeElement?.click();
+  } else if (event.key === 'Escape') {
+    const chip = categoryPickerChip;
+    closeCategoryPicker();
+    chip?.focus({ preventScroll: true });
+  }
+});
+
+document.addEventListener('click', (event) => {
+  if (categoryPickerChip && !categoryPickerEl.contains(event.target)) closeCategoryPicker();
+});
+window.addEventListener('scroll', closeCategoryPicker, { passive: true });
+window.addEventListener('resize', closeCategoryPicker);
 
 expensesListEl.addEventListener('click', (event) => {
   const hideBtn = event.target.closest('.live-expense-hide-btn');
@@ -4558,6 +5132,14 @@ accountsList.addEventListener('click', (event) => {
     return;
   }
 
+  // Eye button: count / don't count this card in the total portfolio.
+  const eyeBtn = event.target.closest('[data-exclude-toggle]');
+  if (eyeBtn) {
+    toggleCardExcluded(eyeBtn.dataset.excludeToggle);
+    render();
+    return;
+  }
+
   // Bank cards: "Update" — bank login, fetch, then access closed again.
   const bankCardBtn = event.target.closest('.reconnect-btn[data-reconnect^="eb-"]');
   if (bankCardBtn) {
@@ -4610,15 +5192,15 @@ accountsList.addEventListener('click', (event) => {
   }
 
   // Rename (live bank accounts) — the title turns into an inline text field.
-  const renameBtn = event.target.closest('.rename-btn[data-rename-id]');
+  const renameBtn = event.target.closest('.title-rename-btn[data-rename-id]');
   if (renameBtn) {
-    startBankAccountRename(renameBtn.dataset.renameId);
+    startCardRename(renameBtn.dataset.renameId);
     return;
   }
 
   const header = event.target.closest('[data-toggle-id]');
   // Clicks inside the inline rename field must not collapse/expand the card.
-  if (header && !event.target.closest('.drag-handle') && !event.target.closest('.account-rename-input')) {
+  if (header && !event.target.closest('.drag-handle') && !event.target.closest('.account-rename-field')) {
     const id = header.dataset.toggleId;
     const willExpand = !expandedIds.has(id);
     if (willExpand) expandedIds.add(id);
@@ -5181,6 +5763,7 @@ budgetGoalTabsEl.addEventListener('click', (event) => {
 // same lazy-recompute rationale as Expenses (see the comment at the top of
 // goToPage above).
 function renderBudget() {
+  renderSubscriptions();
   updateBudgetCurrencyHints();
   renderBudgetGoalTabs();
   const goal = budgetGoals.find((g) => g.id === selectedBudgetGoalId) || DEFAULT_BUDGET_GOAL;
@@ -5644,17 +6227,24 @@ function amountForInput(usdAmount, originalAmount, originalCurrency) {
 function renderCard(spec) {
   const expanded = expandedIds.has(spec.id);
   return `
-    <article class="account-card" data-card-id="${spec.id}">
+    <article class="account-card${excludedCardIds.has(spec.id) ? ' excluded' : ''}" data-card-id="${spec.id}">
       <div class="account-card-header" data-toggle-id="${spec.id}">
         <span class="drag-handle" title="Drag to reorder">&#8942;&#8942;</span>
         <div class="account-card-title">
           <div class="account-card-title-main">
             ${spec.icon || ''}
-            <h3>${spec.title}</h3>
+            <h3>${cardNames[spec.id] ? escapeHtml(cardNames[spec.id]) : spec.title}</h3>
+            <button class="title-rename-btn" data-rename-id="${escapeHtml(spec.id)}" title="Rename this account" aria-label="Rename this account" type="button">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <path d="M4 20h4l10.5-10.5a2.83 2.83 0 0 0-4-4L4 16v4Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M13.5 6.5l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
           </div>
           <div class="meta">${spec.meta}</div>
         </div>
         <div class="account-card-header-right">
+          ${cardEyeButtonHtml(spec.id)}
           <span class="account-card-value">
             ${spec.headlineValue}
             ${spec.headlineSub ? `<span class="headline-sub ${spec.headlineSubClass || ''}">${spec.headlineSub}</span>` : ''}
@@ -5667,14 +6257,6 @@ function renderCard(spec) {
         <span class="meta">${spec.footerNote || ''}</span>
         <span class="account-card-footer-actions">
           ${spec.reconnectAction ? `<button class="link-btn reconnect-btn" data-reconnect="${spec.reconnectAction}" type="button" title="${spec.reconnectTitle || 'Refreshing Avanza data requires logging in again'}">${spec.reconnectLabel || t('common.refresh')}</button>` : ''}
-          ${spec.renameId ? `
-            <button class="edit-btn rename-btn" data-rename-id="${spec.renameId}" title="Rename this account" type="button">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                <path d="M4 20h4l10.5-10.5a2.83 2.83 0 0 0-4-4L4 16v4Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                <path d="M13.5 6.5l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </button>
-          ` : ''}
           ${spec.editId ? `
             <button class="edit-btn" data-edit-id="${spec.editId}" title="Edit this account">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -5847,7 +6429,7 @@ function manualAccountCardSpec(account) {
 
   return {
     id: account.id,
-    title: account.name,
+    title: escapeHtml(account.name),
     icon: accountTypeIconHtml(account.type),
     meta: account.identifier,
     badgeLabel: account.type,
@@ -5927,8 +6509,10 @@ function render() {
   // Avanza: SEK) — convert every value to the current display currency
   // individually before summing, instead of summing raw numbers and
   // formatting the sum as if it were all one currency.
-  const manualTotal = visibleAccounts.reduce((sum, account) => sum + convertToDisplayCurrency(Number(account.balance || 0), 'USD'), 0);
-  const liveTotal = liveAccounts.reduce((sum, item) => sum + convertToDisplayCurrency(Number(item.currentValue || 0), item.currency || 'USD'), 0);
+  // Cards switched off with the eye button (excludedCardIds) stay listed
+  // but don't count toward the total.
+  const manualTotal = visibleAccounts.filter((a) => !excludedCardIds.has(a.id)).reduce((sum, account) => sum + convertToDisplayCurrency(Number(account.balance || 0), 'USD'), 0);
+  const liveTotal = liveAccounts.filter((item) => !excludedCardIds.has(item.id)).reduce((sum, item) => sum + convertToDisplayCurrency(Number(item.currentValue || 0), item.currency || 'USD'), 0);
   const totalCount = visibleAccounts.length + liveAccounts.length;
 
   totalPortfolio.textContent = formatConvertedCurrency(manualTotal + liveTotal);
@@ -7990,8 +8574,8 @@ function escapeHtml(value) {
   openbankCountrySelect.innerHTML = options
     .map((c) => `<option value="${c.code}"${c.code === 'SE' ? ' selected' : ''}>${escapeHtml(c.name)}</option>`)
     .join('');
-  enhanceSelect(openbankCountrySelect);
-  enhanceSelect(openbankBankSelect);
+  enhanceSelect(openbankCountrySelect, { searchable: true, searchPlaceholder: 'Search countries' });
+  enhanceSelect(openbankBankSelect, { searchable: true, searchPlaceholder: 'Search banks' });
 }
 
 function setOpenbankStatus(text) {
@@ -8027,7 +8611,7 @@ async function ebFetch(path, options = {}) {
   return data;
 }
 
-async function ensureOpenbankBanksLoaded() {
+async function ensureOpenbankBanksLoaded({ quiet = false } = {}) {
   const country = openbankCountrySelect.value || 'SE';
   if (openbankBanksLoadedFor === country) return;
   openbankBanksLoadedFor = country;
@@ -8037,7 +8621,8 @@ async function ensureOpenbankBanksLoaded() {
   setOpenbankStatus('');
   try {
     if (!openbankBanksByCountry.has(country)) {
-      const data = await withLoading(() => ebFetch(`/api/eb/banks?country=${country}`));
+      const load = () => ebFetch(`/api/eb/banks?country=${country}`);
+      const data = await (quiet ? load() : withLoading(load));
       openbankBanksByCountry.set(country, data.banks || []);
     }
     if (openbankCountrySelect.value !== country) return; // user switched again meanwhile
@@ -8055,7 +8640,7 @@ async function ensureOpenbankBanksLoaded() {
   refreshCustomSelect(openbankBankSelect);
 }
 
-openbankCountrySelect.addEventListener('change', ensureOpenbankBanksLoaded);
+openbankCountrySelect.addEventListener('change', () => ensureOpenbankBanksLoaded());
 
 // Sends the browser to the bank's own login/consent page. The random state
 // is kept in sessionStorage (this tab only) so the return can be verified
@@ -8088,7 +8673,26 @@ async function startBankLogin(bank, reconnectId = null) {
     }),
     timeoutMs: 30_000
   }));
+  // Lets the return from the bank skip the passphrase (see
+  // Vault.saveHandoff / resumeOpenbankReturnSession). If saving it fails,
+  // the return simply asks for the passphrase as before.
+  try { await Vault.saveHandoff(state, OPENBANK_HANDOFF_MS); } catch { /* passphrase on return */ }
   location.assign(data.url);
+}
+
+// How long the browser may stay at the bank and still come back unlocked.
+const OPENBANK_HANDOFF_MS = 10 * 60_000;
+
+// Boot-time: coming back from a bank login this tab started → unlock with
+// the handed-over key instead of the passphrase. Any other visit clears a
+// leftover handover so it never lingers.
+async function resumeOpenbankReturnSession() {
+  const pending = JSON.parse(sessionStorage.getItem(OPENBANK_PENDING_KEY) || 'null');
+  if (!openbankReturnParams || !pending || pending.state !== openbankReturnParams.state) {
+    await Vault.clearHandoff().catch(() => {});
+    return false;
+  }
+  return Vault.resumeFromHandoff(openbankReturnParams.state).catch(() => false);
 }
 
 openbankForm.addEventListener('submit', async (event) => {
@@ -8506,24 +9110,89 @@ function bankAccountDisplayName(conn, account) {
   return account.customName || account.name || conn.bankName;
 }
 
-// Inline rename: swaps the card's title for a text field. Enter or leaving
-// the field saves, Escape cancels, an empty name goes back to the bank's own
-// name. Stored as account.customName in the vault (bankConnections), so it
-// survives Reconnect (which keeps the account's other fields).
-function startBankAccountRename(cardId) {
-  const conn = bankConnectionForCardId(cardId);
-  const account = conn?.accounts.find((a) => bankCardId(conn, a) === cardId);
-  const titleEl = accountsList.querySelector(`[data-card-id="${CSS.escape(cardId)}"] .account-card-title-main h3`);
-  if (!account || !titleEl) return;
+// What renaming a card means for each kind of card:
+//   bank account  → account.customName (vault bankConnections); the bank's
+//                   own name is kept, so it can be restored.
+//   built-in card → cardNames[cardId] (vault); its default title (Crypto
+//                   portfolio / Avanza / PayPal) can be restored.
+//   manual account→ account.name itself. Only the current name is stored,
+//                   so there is no "original" to go back to.
+// → { current, original (null = unknown), save(name), rerender() } or null.
+function cardRenameInfo(cardId) {
+  const conn = cardId.startsWith('eb-') ? bankConnectionForCardId(cardId) : null;
+  const bankAccount = conn?.accounts.find((a) => bankCardId(conn, a) === cardId);
+  if (bankAccount) {
+    const original = bankAccount.name || conn.bankName;
+    return {
+      current: bankAccountDisplayName(conn, bankAccount),
+      original,
+      save(name) { bankAccount.customName = name && name !== original ? name : null; },
+      rerender: refreshBankCards
+    };
+  }
+  const manual = accounts.find((a) => a.id === cardId);
+  if (manual) {
+    return {
+      current: manual.name,
+      original: null,
+      save(name) {
+        if (!name) return; // a manual account always needs a name
+        manual.name = name;
+        manual.updatedAt = new Date().toISOString();
+        saveAccounts();
+      },
+      rerender: render
+    };
+  }
+  const builtIn = liveAccounts.find((s) => s.id === cardId);
+  if (builtIn) {
+    const original = builtIn.title;
+    return {
+      current: cardNames[cardId] || original,
+      original,
+      save(name) {
+        if (name && name !== original) cardNames[cardId] = name;
+        else delete cardNames[cardId];
+      },
+      rerender: render
+    };
+  }
+  return null;
+}
 
+// Inline rename (pencil next to the name): swaps the title for a text field.
+// Enter or leaving the field saves, Escape cancels. Where the card's first
+// name is known, a round-arrow button puts it back; for those an empty
+// field does the same.
+function startCardRename(cardId) {
+  const info = cardRenameInfo(cardId);
+  const card = accountsList.querySelector(`[data-card-id="${CSS.escape(cardId)}"]`);
+  const titleEl = card?.querySelector('.account-card-title-main h3');
+  if (!info || !titleEl) return;
+  card.querySelector('.title-rename-btn')?.remove();
+
+  const field = document.createElement('span');
+  field.className = 'account-rename-field';
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'account-rename-input';
-  input.value = bankAccountDisplayName(conn, account);
-  input.placeholder = account.name || conn.bankName;
+  input.value = info.current;
+  if (info.original) input.placeholder = info.original;
   input.maxLength = 60;
   input.setAttribute('aria-label', 'Account name');
-  titleEl.replaceWith(input);
+  field.append(input);
+
+  let resetBtn = null;
+  if (info.original) {
+    resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'account-rename-reset';
+    resetBtn.title = `Put the initial account name back: ${info.original}`;
+    resetBtn.setAttribute('aria-label', resetBtn.title);
+    resetBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M4 4v4.5h4.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    field.append(resetBtn);
+  }
+  titleEl.replaceWith(field);
   input.focus();
   input.select();
 
@@ -8532,18 +9201,23 @@ function startBankAccountRename(cardId) {
     if (done) return;
     done = true;
     if (save) {
-      const value = input.value.trim();
-      const original = account.name || conn.bankName;
-      account.customName = value && value !== original ? value : null;
+      info.save(input.value.trim());
       syncProfileToServer();
     }
-    refreshBankCards(); // re-renders the card with its (new) title
+    info.rerender(); // re-renders the card with its (new) title
   };
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') { event.preventDefault(); finish(true); }
     else if (event.key === 'Escape') { event.preventDefault(); finish(false); }
   });
   input.addEventListener('blur', () => finish(true));
+  // mousedown would blur (and save) the field before the click lands.
+  resetBtn?.addEventListener('mousedown', (event) => event.preventDefault());
+  resetBtn?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    input.value = info.original;
+    finish(true);
+  });
 }
 
 // A transaction's own amount in its own currency (not converted) — with a
@@ -8678,6 +9352,7 @@ function refreshBankCards() {
     renderLiveExpensePanel();
     renderExpenses();
   }
+  if (pageBudget.style.display !== 'none') renderSubscriptions();
 }
 
 // ── Vault gate ───────────────────────────────────────────────────────────────
@@ -8841,6 +9516,9 @@ function showApp() {
   authGate.style.display = 'none';
   appShell.style.display = '';
   playPopInAnimation(appShell);
+  // "Bank account" is the default Add-account type — fill its bank list in
+  // the background (no full-screen loader; the list itself says "Loading").
+  if (newAccountType.value === 'openbank') ensureOpenbankBanksLoaded({ quiet: true });
 }
 
 function showGate() {
@@ -8877,7 +9555,8 @@ async function syncProfileToServer() {
       paypalSession,
       bankConnections,
       liveExpenseSettings,
-      deletedExpenses
+      deletedExpenses,
+      cardNames
     });
   } catch (err) {
     // Best-effort, same as the old server-sync version — local state still
@@ -8920,6 +9599,7 @@ async function refreshManualCryptoPrices() {
 // fields instead of a network response.
 async function loadProfileAndRestore() {
   const profile = await Vault.loadAllFields();
+  cardNames = profile.cardNames && typeof profile.cardNames === 'object' ? profile.cardNames : {};
 
   const accrued = accrueAccountGrowth(profile.accounts || []);
   accounts = accrued.accounts;
@@ -9043,6 +9723,7 @@ function resetDashboardState() {
   bankConnections = [];
   liveExpenseSettings = normalizeLiveSettings(null);
   deletedExpenses = [];
+  cardNames = {};
   renderExpenseTrash();
   renderBankConnectionList();
   savedWalletAddresses.clear();
@@ -9713,6 +10394,11 @@ applyStaticTranslations();
 // way nothing here touches a network.
 withLoading(async () => {
   const exists = await Vault.hasExistingVault();
+  if (exists && await resumeOpenbankReturnSession()) {
+    await loadProfileAndRestore();
+    showApp();
+    return;
+  }
   setGateView(exists ? 'unlock' : 'create');
   showGate();
 });

@@ -4022,4 +4022,385 @@ body.dragging-active {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* -- Live expenses: category chip + shared menu --------------------- */
+/* Compact version of .custom-select-btn for each entry. */
+.category-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: #241318;
+  color: #f7f1ef;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.category-chip:hover,
+.category-chip.open {
+  border-color: rgba(255, 255, 255, 0.25);
+  background: #2b161c;
+}
+
+.category-chip:focus-visible {
+  outline: 2px solid rgba(251, 191, 36, 0.6);
+  outline-offset: 2px;
+}
+
+.category-chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.category-chip .dropdown-chevron {
+  flex: none;
+  opacity: 0.7;
+  transition: transform 0.16s ease;
+}
+
+.category-chip.open .dropdown-chevron {
+  transform: rotate(180deg);
+}
+
+.category-chip .live-expense-auto-badge {
+  padding: 0 6px;
+  font-size: 0.66rem;
+}
+
+/* The shared menu: same look as .custom-select-menu, but fixed to the
+   viewport (positioned by app.js next to the clicked chip). */
+.category-picker-menu {
+  position: fixed;
+  right: auto;
+  z-index: 1000;
+}
+
+.category-picker-menu.open {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0) scale(1);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.category-picker-menu li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  outline: none;
+}
+
+.category-picker-menu li:focus-visible {
+  background: rgba(217, 119, 6, 0.16);
+  color: #fbbf24;
+}
+
+/* -- Budget: subscriptions & recurring payments ---------------------- */
+.subscriptions-panel {
+  margin-bottom: 20px;
+}
+
+.subscription-stats {
+  margin: 6px 0 14px;
+}
+
+.subscription-insights {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 12px 14px 12px 30px;
+  border-radius: 12px;
+  background: rgba(217, 119, 6, 0.08);
+  border: 1px solid rgba(217, 119, 6, 0.25);
+  color: #f7f1ef;
+  line-height: 1.45;
+}
+
+.subscription-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.subscription-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  background: #1c0f12;
+}
+
+.subscription-row.ended {
+  opacity: 0.65;
+}
+
+.subscription-main {
+  min-width: 0;
+}
+
+.subscription-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: #f7f1ef;
+}
+
+.subscription-tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #c2a3a8;
+}
+
+.subscription-amounts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.subscription-amount {
+  font-weight: 700;
+  color: #f7f1ef;
+}
+
+.subscription-dismiss {
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+  .subscription-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .subscription-row .subscription-dismiss,
+  .subscription-row [data-subscription-undo] {
+    grid-column: 2 / -1;
+    justify-self: start;
+  }
+}
+
+/* Search box in the Entries heading (see expenseEntriesQuery in app.js) —
+   same dark rounded field as the app's selects, compact like Sort. */
+.expense-entries-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 180px;
+  max-width: 260px;
+}
+
+.expense-entries-search svg {
+  position: absolute;
+  left: 10px;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: #a8888d;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.expense-entries-search input {
+  width: 100%;
+  padding: 6px 10px 6px 30px;
+  font-size: 0.82rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  background: #241318;
+  color: #f7f1ef;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.expense-entries-search input::placeholder {
+  color: #a8888d;
+}
+
+.expense-entries-search input:focus {
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.expense-entries-search input::-webkit-search-cancel-button {
+  cursor: pointer;
+}
+
+/* Days of the previous/next month that complete the first and last week
+   rows of the calendar (see renderExpenseCalendar) — half transparent.
+   The cell's own fade-in animation ends at opacity 1, so the dimming is
+   on its contents and colours instead of the cell itself. */
+.expense-calendar-day.outside {
+  background: transparent;
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+.expense-calendar-day.outside > * {
+  opacity: 0.45;
+}
+
+/* Search field at the top of a searchable dropdown (enhanceSelect's
+   { searchable: true }, used for the bank and country lists). Stays pinned
+   while the options scroll under it. */
+.custom-select-menu li.custom-select-search {
+  position: sticky;
+  top: -6px;
+  z-index: 1;
+  margin: -6px -6px 6px;
+  padding: 8px;
+  border-radius: 12px 12px 0 0;
+  background: #1c0f12;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: default;
+}
+
+.custom-select-menu li.custom-select-search:hover {
+  background: #1c0f12;
+}
+
+.custom-select-search input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  font-size: 0.88rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 9px;
+  background: #241318;
+  color: #f7f1ef;
+  outline: none;
+}
+
+.custom-select-search input::placeholder {
+  color: #a8888d;
+}
+
+.custom-select-search input:focus {
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.custom-select-menu li.custom-select-empty {
+  color: #a8888d;
+  cursor: default;
+  font-size: 0.86rem;
+}
+
+.custom-select-menu li.custom-select-empty:hover {
+  background: none;
+  color: #a8888d;
+}
+
+/* Eye button on each account card (cardEyeButtonHtml in app.js): open eye =
+   counted in Total portfolio; crossed eye = listed but not counted, with
+   the card's balance dimmed and struck through to match. */
+.card-eye-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #a8888d;
+  cursor: pointer;
+  opacity: 0.55;
+  transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.account-card:hover .card-eye-btn,
+.card-eye-btn:focus-visible {
+  opacity: 1;
+}
+
+.card-eye-btn:hover {
+  color: #fbbf24;
+  background: rgba(217, 119, 6, 0.12);
+}
+
+.card-eye-btn.off {
+  opacity: 1;
+  color: #f87171;
+}
+
+.account-card.excluded .account-card-value {
+  opacity: 0.45;
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
+
+/* Rename pencil right after the account name (startCardRename in app.js)
+   — faint until the card is hovered, so it doesn't compete with the name. */
+.title-rename-btn {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #a8888d;
+  cursor: pointer;
+  opacity: 0.45;
+  transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.account-card:hover .title-rename-btn,
+.title-rename-btn:focus-visible {
+  opacity: 1;
+}
+
+.title-rename-btn:hover {
+  color: #fbbf24;
+  background: rgba(217, 119, 6, 0.12);
+}
+
+/* The rename text field plus its round-arrow "initial name" button. */
+.account-rename-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 360px;
+}
+
+.account-rename-reset {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background: #241318;
+  color: #d9bcc0;
+  cursor: pointer;
+}
+
+.account-rename-reset:hover {
+  color: #fbbf24;
+  border-color: rgba(217, 119, 6, 0.5);
+}
+
 

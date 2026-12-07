@@ -850,6 +850,80 @@ async function getAccountPositions(urlParameterId, session) {
   return { instrumentPositions: [{ instrumentType: 'ALL', positions }] };
 }
 
+// ── Name cleanup (AI) ───────────────────────────────────────────────────────
+// Turns raw bank payment texts of detected subscriptions ("SPOTIFY
+// P1A2B3 STOCKHOLM SE") into the plain brand name ("Spotify"), using the
+// cheapest Claude model. Only the name strings arrive here — no amounts,
+// dates or accounts — and nothing is stored or logged (route + status only).
+// The web app caches every answer in the user's vault, so each name is sent
+// at most once. Needs ANTHROPIC_API_KEY in the environment; without it the
+// route answers 503 and the app keeps its own code-made names.
+const Anthropic = require('@anthropic-ai/sdk').default;
+const anthropic = process.env.ANTHROPIC_API_KEY ? new Anthropic() : null;
+const NAME_CLEANUP_PROMPT = `You turn raw bank-statement payment texts into the short name a person would use for that payee.
+Rules:
+- Return the brand, shop or service name only: drop store numbers, branch/street/city names, country codes, legal suffixes (AB, Ltd, Inc, GmbH, EK FOR), payment-processor prefixes (PAYPAL *, SQ *, KLARNA, ZETTLE_*), reference codes and dates.
+- Use the brand's normal capitalisation (Spotify, YouTube Premium, HSB, ICA, McDonald's).
+- Keep a product word when it tells the services apart (Google One vs Google Play, Apple iCloud, Adobe Creative Cloud).
+- If the text is a utility, landlord or other company, give that company's short name.
+- If you cannot tell what it is, return the text tidied up (title case, codes removed) rather than guessing.
+Answer with one name per input, in the same order.`;
+
+app.post('/api/ai/clean-names', limiter(60 * 60_000, 30), async (req, res) => {
+  if (!anthropic) {
+    logStatus(req, 503);
+    return res.status(503).json({ error: 'Name cleanup is not configured on this relay.' });
+  }
+  const names = req.body?.names;
+  if (!Array.isArray(names) || !names.length || names.length > 40
+    || names.some((n) => typeof n !== 'string' || !n.trim() || n.length > 120)) {
+    logStatus(req, 400);
+    return res.status(400).json({ error: 'Send 1–40 names, each up to 120 characters.' });
+  }
+  try {
+    const response = await anthropic.messages.create({
+      model: 'claude-haiku-5-5',
+      max_tokens: 2000,
+      thinking: { type: 'disabled' },
+      output_config: {
+        effort: 'low',
+        format: {
+          type: 'json_schema',
+          schema: {
+            type: 'object',
+            properties: { names: { type: 'array', items: { type: 'string' } } },
+            required: ['names'],
+            additionalProperties: false
+          }
+        }
+      },
+      system: NAME_CLEANUP_PROMPT,
+      messages: [{ role: 'user', content: JSON.stringify(names) }]
+    }, { timeout: 30_000 });
+    if (response.stop_reason !== 'end_turn') {
+      logStatus(req, 502);
+      return res.status(502).json({ error: 'The name cleanup did not finish.' });
+    }
+    const text = response.content.find((b) => b.type === 'text')?.text || '';
+    const cleaned = JSON.parse(text).names;
+    if (!Array.isArray(cleaned) || cleaned.length !== names.length) {
+      logStatus(req, 502);
+      return res.status(502).json({ error: 'The name cleanup gave an unexpected answer.' });
+    }
+    const result = {};
+    names.forEach((raw, i) => {
+      const clean = typeof cleaned[i] === 'string' ? cleaned[i].trim().slice(0, 60) : '';
+      result[raw] = clean || raw;
+    });
+    logStatus(req, 200);
+    res.json({ names: result });
+  } catch (err) {
+    const status = err instanceof Anthropic.RateLimitError ? 429 : 502;
+    logStatus(req, status);
+    res.status(status).json({ error: status === 429 ? 'Too many requests — try again later.' : 'Name cleanup is unavailable right now.' });
+  }
+});
+
 app.get('/api/overview', async (req, res) => {
   const session = parseAvanzaSessionHeader(req);
   if (!session) return res.status(401).json({ error: 'Not authenticated.' });

@@ -273,13 +273,10 @@
             <label>
               <span data-i18n="addAccount.typeLabel">Account type</span>
               <select id="new-account-type">
-                <option value="crypto" data-i18n="accountType.crypto">Crypto wallet</option>
+                <option value="openbank" data-i18n="accountType.bank">Bank account</option>
                 <option value="broker" data-i18n="accountType.broker">Broker account</option>
-                <option value="openbank">Bank account (connect live)</option>
-                <option value="bank" data-i18n="accountType.bank">Bank account</option>
+                <option value="crypto" data-i18n="accountType.crypto">Crypto wallet</option>
                 <option value="savings" data-i18n="accountType.savings">Savings account</option>
-                <option value="investment" data-i18n="accountType.investment">Investment account</option>
-                <option value="retirement" data-i18n="accountType.retirement">Retirement account</option>
                 <option value="other" data-i18n="accountType.other">Other</option>
               </select>
             </label>
@@ -698,6 +695,11 @@
               <h2 data-i18n="expenses.entriesHeading">Entries</h2>
               <div class="expense-entries-controls">
                 <p id="expense-entries-sub" data-i18n="expenses.entriesSub">In the selected period, newest first</p>
+                <label class="expense-entries-search">
+                  <span class="sr-only">Search entries by name</span>
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+                  <input type="search" id="expense-entries-search" placeholder="Search by name" autocomplete="off" spellcheck="false" />
+                </label>
                 <label class="expense-entries-sort">
                   <span data-i18n="news.sortLabel">Sort</span>
                   <select id="expense-entries-sort">
@@ -713,6 +715,16 @@
       </section>
 
       <section id="page-budget" class="app-page" style="display:none">
+        <!-- Found automatically (code, no AI) in Live expenses — see
+             detectSubscriptions in app.js. -->
+        <section class="panel budget-suggestions-panel subscriptions-panel" id="subscriptions-panel">
+          <div class="section-heading">
+            <h2>Subscriptions &amp; recurring payments</h2>
+            <p>Found automatically in your Live expenses</p>
+          </div>
+          <div id="subscriptions-body"></div>
+        </section>
+
         <section class="panel budget-suggestions-panel">
           <div class="section-heading">
             <h2 data-i18n="budget.suggestionsHeading">Spending suggestions</h2>

@@ -62,7 +62,11 @@ const Vault = (() => {
     liveExpenseSettings: null,
     // Deleted manual expense entries, restorable for 30 days —
     // [{ entry, deletedAt }].
-    deletedExpenses: []
+    deletedExpenses: [],
+    // The user's own names for the built-in cards (Crypto portfolio,
+    // Avanza, PayPal) — { [cardId]: name }. Bank and manual accounts keep
+    // their names on the account itself.
+    cardNames: {}
   };
 
   // Mirrors the bounds the old server's sanitizeTrades (server.js:76-92)
@@ -74,9 +78,14 @@ const Vault = (() => {
   const MAX_EXPENSE_NOTE_LENGTH = 5000;
 
   // Non-extractable AES-GCM key for the unlocked vault, memory-only —
-  // cleared by simply reloading the page. Never written to IndexedDB,
-  // localStorage, or sessionStorage under any circumstance.
+  // cleared by simply reloading the page. Never written to localStorage or
+  // sessionStorage. The one exception is the bank-login handover below
+  // (saveHandoff): for the few minutes the browser is away at the bank, the
+  // same non-extractable key object is parked in IndexedDB, tied to that
+  // login's random state, single-use and expiring — so coming back from the
+  // bank doesn't ask for the passphrase again.
   let sessionKey = null;
+  const HANDOFF_RECORD = 'handoff';
 
   // Every write to the `profile` record does its own read-modify-write
   // (get the record, change one or more fields, put the whole record back)
@@ -354,6 +363,50 @@ const Vault = (() => {
 
   function lockVault() {
     sessionKey = null;
+    clearHandoff().catch(() => {});
+  }
+
+  function idbDelete(db, storeName, key) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, 'readwrite');
+      const req = tx.objectStore(storeName).delete(key);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  // Bank-login handover. Called right before the page leaves for a bank's
+  // login: stores the unlocked vault's key object — still non-extractable,
+  // so its raw bytes can't be read out even from here — together with the
+  // login's random `tag` (its OAuth state) and an expiry.
+  async function saveHandoff(tag, ttlMs) {
+    requireUnlocked();
+    const db = await openDatabase();
+    await idbPut(db, STORE_META, { key: HANDOFF_RECORD, value: { cryptoKey: sessionKey, tag, expiresAt: Date.now() + ttlMs } });
+  }
+
+  // On the way back: unlocks with the stored key only if the tag matches the
+  // state the bank sent back and it hasn't expired. The record is deleted
+  // first, whatever the outcome, so it can be used at most once.
+  async function resumeFromHandoff(tag) {
+    const db = await openDatabase();
+    const record = await idbGet(db, STORE_META, HANDOFF_RECORD);
+    await idbDelete(db, STORE_META, HANDOFF_RECORD);
+    const h = record?.value;
+    if (!h || !tag || h.tag !== tag || !(h.expiresAt > Date.now()) || !(h.cryptoKey instanceof CryptoKey)) return false;
+    const canaryRecord = await idbGet(db, STORE_META, 'canary');
+    try {
+      if (await decryptValue(h.cryptoKey, canaryRecord.value) !== CANARY_PLAINTEXT) return false;
+    } catch {
+      return false;
+    }
+    sessionKey = h.cryptoKey;
+    return true;
+  }
+
+  async function clearHandoff() {
+    const db = await openDatabase();
+    await idbDelete(db, STORE_META, HANDOFF_RECORD);
   }
 
   function isUnlocked() {
@@ -477,6 +530,9 @@ const Vault = (() => {
     unlockVault,
     lockVault,
     isUnlocked,
+    saveHandoff,
+    resumeFromHandoff,
+    clearHandoff,
     loadAllFields,
     saveField,
     saveFields,
