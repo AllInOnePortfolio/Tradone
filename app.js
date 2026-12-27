@@ -149,7 +149,7 @@ const TRANSLATIONS = {
     'nav.settings': 'Settings',
 
     'hero.eyebrow': 'Portfolio dashboard',
-    'hero.title': 'Monitor your crypto and broker positions in one place.',
+    'hero.title': 'See your bank, broker and crypto in one place.',
     'hero.copy': 'Add wallet addresses, brokerage accounts, and track your current balance at a glance.',
     'hero.loggedInAs': 'Logged in as',
     'hero.logout': 'Log out',
@@ -160,7 +160,7 @@ const TRANSLATIONS = {
     'heroCard.displayCurrency': 'Display currency',
 
     'addAccount.heading': 'Add account',
-    'addAccount.note': 'Choose a type to connect it live — positions merge straight into your accounts below.',
+    'addAccount.note': 'Choose a type to connect it live. Positions merge straight into your accounts below.',
     'addAccount.typeLabel': 'Account type',
 
     'accountType.crypto': 'Crypto wallet',
@@ -172,7 +172,7 @@ const TRANSLATIONS = {
     'accountType.retirement': 'Retirement account',
     'accountType.other': 'Other',
 
-    'crypto.note': "Paste any wallet address — Ethereum, BNB Smart Chain, Optimism, Solana, NEAR, XRP, Litecoin, Stellar, or TON — the chain is detected automatically and merged into your Crypto Portfolio card. A 0x… address is checked against Ethereum, BNB Smart Chain, and Optimism together, since the same address can hold funds on all three.",
+    'crypto.note': "Paste any wallet address (Ethereum, BNB Smart Chain, Optimism, Solana, NEAR, XRP, Litecoin, Stellar, or TON). The chain is detected automatically and merged into your Crypto Portfolio card. A 0x… address is checked against Ethereum, BNB Smart Chain, and Optimism together, since the same address can hold funds on all three.",
     'crypto.walletAddressLabel': 'Wallet address',
     'crypto.loadWalletBtn': 'Load wallet',
     'crypto.manualToggle': 'Enter values manually instead',
@@ -180,11 +180,11 @@ const TRANSLATIONS = {
     'crypto.coinSymbolLabel': 'Coin symbol',
     'crypto.coinAmountLabel': 'Amount of coins',
     'crypto.coingeckoLabel': 'CoinGecko link (optional)',
-    'crypto.coingeckoNote': "If given, the current value is looked up automatically from that coin's live price — leave the value below blank.",
+    'crypto.coingeckoNote': "If given, the current value is looked up automatically from that coin's live price. Leave the value below blank.",
     'crypto.currentValueLabel': 'Current value (USD)',
     'crypto.addPositionBtn': 'Add crypto position',
     'crypto.logSaleToggle': 'Log a sale',
-    'crypto.logSaleNote': "Wallet activity can't reliably tell a sale apart from a transfer to your own wallet, a swap, or a staking deposit — so sales are logged by hand here instead of detected automatically.",
+    'crypto.logSaleNote': "Wallet activity can't reliably tell a sale apart from a transfer to your own wallet, a swap, or a staking deposit, so sales are logged by hand here instead of detected automatically.",
     'crypto.saleDateLabel': 'Date sold',
     'crypto.saleQuantityLabel': 'Quantity sold',
     'crypto.saleBuyPriceLabel': 'Buy price per coin (USD)',
@@ -209,7 +209,7 @@ const TRANSLATIONS = {
     'broker.mainBrokeragePlaceholder': 'Example: Main brokerage',
     'broker.addAccountBtn': 'Add broker account',
 
-    'paypal.note': 'Requires a PayPal <strong>Business</strong> account with a REST API app — create one at developer.paypal.com and paste its Client ID and Secret below. Personal PayPal accounts have no API for reading a balance.',
+    'paypal.note': 'Requires a PayPal <strong>Business</strong> account with a REST API app. Create one at developer.paypal.com and paste its Client ID and Secret below. Personal PayPal accounts have no API for reading a balance.',
     'paypal.clientIdLabel': 'Client ID',
     'paypal.clientIdPlaceholder': 'PayPal REST API Client ID',
     'paypal.clientSecretLabel': 'Client Secret',
@@ -227,7 +227,7 @@ const TRANSLATIONS = {
     'flat.annualReturnLabel': 'Expected annual return (%)',
     'flat.annualReturnNote': "Used to estimate this account's everyday return, shown on its card below.",
     'flat.addAccountBtn': 'Add account',
-    'flat.currencyNote': "Values are entered in {currency} — the portfolio's current display currency. Change it with the currency switcher above the total.",
+    'flat.currencyNote': "Values are entered in {currency}, the portfolio's current display currency. Change it with the currency switcher above the total.",
 
     'accounts.heading': 'Your accounts',
     'accounts.sub': 'Overview of tracked positions',
@@ -244,13 +244,13 @@ const TRANSLATIONS = {
     'news.sub': 'Latest headlines for what you hold',
     'news.cryptoBadge': 'Crypto',
     'news.marketBadge': 'Market',
-    'news.empty': 'No news yet — add a wallet, broker account, or coin to see headlines here.',
+    'news.empty': 'No news yet. Add a wallet, broker account, or coin to see headlines here.',
     'news.loading': 'Loading news…',
     'news.readFull': 'Read full article',
     'news.noSummary': 'No summary available.',
 
     'expenses.addHeading': 'Add manually',
-    'expenses.addNote': "Log a purchase — it's grouped into the category breakdown for whatever period you're looking at below.",
+    'expenses.addNote': "Log a purchase. It's grouped into the category breakdown for whatever period you're looking at below.",
     'expenses.typeLabel': 'Type',
     'expenses.typeExpense': 'Expense',
     'expenses.typeEarning': 'Earning',
@@ -267,18 +267,23 @@ const TRANSLATIONS = {
     'expenses.accountNone': 'No linked account',
     'expenses.accountNote': "Linking an account deducts (or adds, for an earning) this amount from its balance and refreshes its daily return estimate.",
     'expenses.addExpenseBtn': 'Add expense',
-    'expenses.ioHeading': 'Backup & import',
-    'expenses.ioNote': "Export opens a calendar — pick the first and last day to download, or choose all time. Import brings a CSV in from elsewhere; each imported row can be linked to an account, same as adding one by hand.",
-    'expenses.exportBtn': 'Export as CSV',
-    'expenses.importBtn': 'Import from CSV',
-    'expenses.importAccountNote': "If you link an account, every imported row adjusts its balance — the same as adding each one by hand.",
-    'expenses.importConfirmBtn': 'Import',
-    'expenses.importSummary': '{count} entries found — {expenseCount} expenses, {earningCount} earnings.',
-    'expenses.importEmpty': "Couldn't find any valid rows in that file.",
-    'expenses.importError': "Couldn't read that file — make sure it's a CSV exported from here (or in the same format).",
-    'expenses.importDone': '{count} entries imported.',
-    'expenses.importDuplicatesSkipped': '{count} already in your data — skipped.',
-    'expenses.importAllDuplicates': 'Every row in that file is already in your data — nothing new to import.',
+    'expenses.ioHeading': "Move your manual expenses",
+    'expenses.ioNote': "Bank transactions aren't included. Connect your bank on the other device and they come back on their own.",
+    'expenses.exportBtn': "Save to a file",
+    'expenses.exportHint': "Saves the expenses you added by hand. Pick the days, or all time.",
+    'expenses.importBtn': "Load from a file",
+    'expenses.importHint': "Adds the expenses from a saved file. Ones already here are skipped.",
+    'expenses.bankExportHeading': "Bank transactions for a spreadsheet",
+    'expenses.bankExportNote': "Downloads your connected banks' transactions for the days you pick, to open in Excel or Google Sheets.",
+    'expenses.bankExportBtn': "Download bank transactions",
+    'expenses.importAccountNote': "If you pick an account, each of these expenses changes its balance, the same as adding them by hand.",
+    'expenses.importConfirmBtn': 'Add these expenses',
+    'expenses.importSummary': '{count} entries found: {expenseCount} expenses, {earningCount} earnings.',
+    'expenses.importEmpty': "Couldn't find any expenses in that file.",
+    'expenses.importError': "Couldn't read that file. Use a file made with \"Save to a file\".",
+    'expenses.importDone': 'Added {count} expenses.',
+    'expenses.importDuplicatesSkipped': '{count} already in your data, skipped.',
+    'expenses.importAllDuplicates': 'Everything in that file is already here. Nothing new to add.',
     'expenses.spendingOverviewHeading': 'Spending overview',
     'expenses.viewList': 'List',
     'expenses.viewWheel': 'Wheel',
@@ -332,7 +337,7 @@ const TRANSLATIONS = {
 
     'nav.budget': 'Budget',
     'budget.goalHeading': 'Savings goal',
-    'budget.goalNote': 'Set a target and let Tradone work out the other half — how much to save, or by when.',
+    'budget.goalNote': 'Set a target and let Tradone work out the other half: how much to save, or by when.',
     'budget.targetLabel': 'Target amount',
     'budget.solveForLabel': 'Solve for',
     'budget.solveByDate': 'Required savings rate',
@@ -343,14 +348,14 @@ const TRANSLATIONS = {
     'budget.perWeek': 'Week',
     'budget.perMonth': 'Month',
     'budget.dataSourceLabel': 'Where should the available savings come from?',
-    'budget.sourceTracked': 'My tracked expenses',
+    'budget.sourceTracked': 'My transactions',
     'budget.sourceManual': 'Enter manually',
     'budget.historyWindowLabel': 'Average over',
     'budget.historyOneMonth': 'Last month',
     'budget.historyThreeMonths': 'Last 3 months',
     'budget.historySixMonths': 'Last 6 months',
     'budget.manualIncomeLabel': 'Weekly income',
-    'budget.manualCategoriesNote': 'Weekly spend per category — leave any at 0 if it doesn\'t apply.',
+    'budget.manualCategoriesNote': 'Weekly spend per category. Leave any at 0 if it doesn\'t apply.',
     'budget.saveBtn': 'Save goal',
     'budget.resultsHeading': 'Your plan',
     'budget.resultsHeadingNamed': 'Your plan for "{name}"',
@@ -380,39 +385,36 @@ const TRANSLATIONS = {
     'budget.unnamedGoal': 'Goal {n}',
     'budget.removeGoalTitle': 'Remove this goal',
     'budget.newGoalBtn': 'New goal',
-    'budget.noDiscretionarySpend': '✅ Nothing in your lower-priority categories this week or this month — nice.',
-    'budget.discretionaryLine': '🧾 This month you\'ve spent {amount} on lower-priority spending — {breakdown}.',
-    'budget.discretionaryWeekLine': '🧾 This week: {amount} on lower-priority spending — {breakdown}.',
-    'budget.discretionaryMonthLine': '📅 This month so far: {amount} total — {breakdown}.',
+    'budget.noDiscretionarySpend': '✅ Nothing in your lower-priority categories this week or this month, nice.',
+    'budget.discretionaryLine': '🧾 This month you\'ve spent {amount} on lower-priority spending: {breakdown}.',
+    'budget.discretionaryWeekLine': '🧾 This week: {amount} on lower-priority spending: {breakdown}.',
+    'budget.discretionaryMonthLine': '📅 This month so far: {amount} total ({breakdown}).',
     'budget.noGoalsPrompt': 'Set a goal below to see how this compares to what you\'re working toward.',
-    'budget.goalComparisonLine': '🎯 That\'s {pct}% of your "{name}" ({target}) goal — based on this month\'s lower-priority spending.',
+    'budget.goalComparisonLine': '🎯 That\'s {pct}% of your "{name}" ({target}) goal, based on this month\'s lower-priority spending.',
     'settings.categoryImportanceHeading': 'Category importance',
-    'settings.categoryImportanceNote': 'Used by the Budget tab to tell necessary spending from discretionary — 1 is easiest to cut, 5 is essential. Built-in categories are rated for you; rate the ones you added yourself here. A category you haven\'t rated yet starts in the middle.',
+    'settings.categoryImportanceNote': 'Used by the Budget tab to tell necessary spending from discretionary: 1 is easiest to cut, 5 is essential. Built-in categories are rated for you; rate the ones you added yourself here. A category you haven\'t rated yet starts in the middle.',
     'settings.categoryImportanceEmpty': 'You haven\'t added any categories of your own yet. Add one from the Category list in the Expenses tab\'s "Add manually" form, then rate it here.',
 
 
     'settings.heading': 'Display settings',
     'settings.sub': 'Controls how numbers are formatted across the whole dashboard',
     'settings.decimalPlacesLabel': 'Decimal places',
-    'settings.decimalOption0': '0 — e.g. $1,234',
-    'settings.decimalOption1': '1 — e.g. $1,234.5',
-    'settings.decimalOption2': '2 — e.g. $1,234.56',
-    'settings.decimalOption3': '3 — e.g. $1,234.567',
-    'settings.decimalOption4': '4 — e.g. $1,234.5678',
+    'settings.decimalOption0': '0 (e.g. $1,234)',
+    'settings.decimalOption1': '1 (e.g. $1,234.5)',
+    'settings.decimalOption2': '2 (e.g. $1,234.56)',
+    'settings.decimalOption3': '3 (e.g. $1,234.567)',
+    'settings.decimalOption4': '4 (e.g. $1,234.5678)',
     'settings.separatorLabel': 'Decimal separator',
-    'settings.separatorPeriod': 'Period — 1,234.56',
-    'settings.separatorComma': 'Comma — 1.234,56',
-    'settings.separatorSpace': 'Space — 1 234.56',
+    'settings.separatorPeriod': 'Period (1,234.56)',
+    'settings.separatorComma': 'Comma (1.234,56)',
+    'settings.separatorSpace': 'Space (1 234.56)',
     'settings.languageLabel': 'Language',
     'settings.stakedLabel': 'Staked crypto positions',
-    'settings.stakedMerged': 'Merge with liquid balance — one combined row per coin',
-    'settings.stakedSeparate': 'Show separately — staked and liquid as their own rows',
+    'settings.stakedMerged': 'Merge with liquid balance: one combined row per coin',
+    'settings.stakedSeparate': 'Show separately: staked and liquid as their own rows',
     'settings.weekStartLabel': 'Week starts on',
     'settings.weekStartMonday': 'Monday',
     'settings.weekStartSunday': 'Sunday',
-    'settings.vaultBackupHeading': 'Move to another device',
-    'settings.vaultBackupNote': "Downloads your whole account — accounts, wallets, expenses, everything — as an encrypted file. It's useless without your passphrase, even to whoever ends up holding the file, so it's safe to move by email, USB, or a cloud drive. On the new device, pick \"Restore from a backup file\" on the sign-up screen and enter this same passphrase.",
-    'settings.vaultExportBtn': 'Download encrypted backup',
 
     'card.cryptoPortfolio': 'Crypto Portfolio',
     'card.avanza': 'Avanza',
@@ -420,10 +422,10 @@ const TRANSLATIONS = {
     'card.noSourcesLoaded': 'No sources loaded',
     'card.walletStakedPositions': 'Wallet + staked positions',
     'card.trackedPosition': 'Tracked position',
-    'card.cryptoDisclaimer': 'Cost above only reflects ETH, Solana, Litecoin, Stellar, XRP, and TON positions with a known historical price (see the coverage count) — BNB Smart Chain, Optimism, and NEAR still have no cost-basis data at all (their transaction history requires a paid explorer API), so they count toward Current Value with an assumed cost of $0, i.e. their whole value shows up as Gain/Loss. Current Value − Cost always equals the displayed Gain/Loss. "First Received" is when an asset first arrived in this wallet, not necessarily when it was purchased, so an internal transfer between your own wallets can show a fake gain or loss. Prices only resolve for assets received within the last 365 days (CoinGecko free tier limit). Hover a position and click × to hide it (e.g. spam airdrops).',
+    'card.cryptoDisclaimer': 'Cost above only reflects ETH, Solana, Litecoin, Stellar, XRP, and TON positions with a known historical price (see the coverage count). BNB Smart Chain, Optimism, and NEAR still have no cost-basis data at all (their transaction history requires a paid explorer API), so they count toward Current Value with an assumed cost of $0, i.e. their whole value shows up as Gain/Loss. Current Value − Cost always equals the displayed Gain/Loss. "First Received" is when an asset first arrived in this wallet, not necessarily when it was purchased, so an internal transfer between your own wallets can show a fake gain or loss. Prices only resolve for assets received within the last 365 days (CoinGecko free tier limit). Hover a position and click × to hide it (e.g. spam airdrops).',
     'card.showAll': 'show all',
     'card.linkedExpenses': "Last 7 days' transactions",
-    'card.noLinkedExpenses': 'No expenses linked to this account yet — link one from the Expenses page.',
+    'card.noLinkedExpenses': 'No expenses linked to this account yet. Link one from the Expenses page.',
     'card.noRecentLinkedExpenses': 'Nothing in the last 7 days.',
     'card.viewAllExpenses': 'View all →',
 
@@ -478,7 +480,7 @@ const TRANSLATIONS = {
     'nav.settings': 'Настройки',
 
     'hero.eyebrow': 'Панель портфеля',
-    'hero.title': 'Отслеживайте крипту и брокерские счета в одном месте.',
+    'hero.title': 'Банк, брокер и крипта в одном месте.',
     'hero.copy': 'Добавьте адреса кошельков и брокерские счета, чтобы видеть текущий баланс с первого взгляда.',
     'hero.loggedInAs': 'Вы вошли как',
     'hero.logout': 'Выйти',
@@ -489,7 +491,7 @@ const TRANSLATIONS = {
     'heroCard.displayCurrency': 'Валюта отображения',
 
     'addAccount.heading': 'Добавить счёт',
-    'addAccount.note': 'Выберите тип, чтобы подключить его напрямую — позиции сразу добавятся в ваши счета ниже.',
+    'addAccount.note': 'Выберите тип, чтобы подключить его напрямую. Позиции сразу добавятся в ваши счета ниже.',
     'addAccount.typeLabel': 'Тип счёта',
 
     'accountType.crypto': 'Криптокошелёк',
@@ -501,7 +503,7 @@ const TRANSLATIONS = {
     'accountType.retirement': 'Пенсионный счёт',
     'accountType.other': 'Другое',
 
-    'crypto.note': 'Вставьте любой адрес кошелька — Ethereum, BNB Smart Chain, Optimism, Solana, NEAR, XRP, Litecoin, Stellar или TON — сеть определяется автоматически и объединяется в карточке «Криптопортфель». Адрес вида 0x… проверяется сразу в Ethereum, BNB Smart Chain и Optimism, поскольку один и тот же адрес может хранить средства во всех трёх сетях.',
+    'crypto.note': 'Вставьте любой адрес кошелька (Ethereum, BNB Smart Chain, Optimism, Solana, NEAR, XRP, Litecoin, Stellar или TON). Сеть определяется автоматически и объединяется в карточке «Криптопортфель». Адрес вида 0x… проверяется сразу в Ethereum, BNB Smart Chain и Optimism, поскольку один и тот же адрес может хранить средства во всех трёх сетях.',
     'crypto.walletAddressLabel': 'Адрес кошелька',
     'crypto.loadWalletBtn': 'Загрузить кошелёк',
     'crypto.manualToggle': 'Ввести значения вручную',
@@ -509,11 +511,11 @@ const TRANSLATIONS = {
     'crypto.coinSymbolLabel': 'Символ монеты',
     'crypto.coinAmountLabel': 'Количество монет',
     'crypto.coingeckoLabel': 'Ссылка на CoinGecko (необязательно)',
-    'crypto.coingeckoNote': 'Если указана, текущая стоимость будет автоматически подтягиваться из актуальной цены монеты — в этом случае поле значения ниже можно оставить пустым.',
+    'crypto.coingeckoNote': 'Если указана, текущая стоимость будет автоматически подтягиваться из актуальной цены монеты, в этом случае поле значения ниже можно оставить пустым.',
     'crypto.currentValueLabel': 'Текущая стоимость (USD)',
     'crypto.addPositionBtn': 'Добавить криптопозицию',
     'crypto.logSaleToggle': 'Записать продажу',
-    'crypto.logSaleNote': 'По активности кошелька нельзя достоверно отличить продажу от перевода на свой же кошелёк, обмена или стейкинга — поэтому продажи вносятся вручную, а не определяются автоматически.',
+    'crypto.logSaleNote': 'По активности кошелька нельзя достоверно отличить продажу от перевода на свой же кошелёк, обмена или стейкинга, поэтому продажи вносятся вручную, а не определяются автоматически.',
     'crypto.saleDateLabel': 'Дата продажи',
     'crypto.saleQuantityLabel': 'Проданное количество',
     'crypto.saleBuyPriceLabel': 'Цена покупки за монету (USD)',
@@ -538,7 +540,7 @@ const TRANSLATIONS = {
     'broker.mainBrokeragePlaceholder': 'Например: основной брокерский счёт',
     'broker.addAccountBtn': 'Добавить брокерский счёт',
 
-    'paypal.note': 'Требуется бизнес-аккаунт PayPal с приложением REST API — создайте его на developer.paypal.com и вставьте Client ID и Secret ниже. У личных аккаунтов PayPal нет API для чтения баланса.',
+    'paypal.note': 'Требуется бизнес-аккаунт PayPal с приложением REST API. Создайте его на developer.paypal.com и вставьте Client ID и Secret ниже. У личных аккаунтов PayPal нет API для чтения баланса.',
     'paypal.clientIdLabel': 'Client ID',
     'paypal.clientIdPlaceholder': 'Client ID PayPal REST API',
     'paypal.clientSecretLabel': 'Client Secret',
@@ -556,7 +558,7 @@ const TRANSLATIONS = {
     'flat.annualReturnLabel': 'Ожидаемая годовая доходность (%)',
     'flat.annualReturnNote': 'Используется для оценки повседневной доходности этого счёта, отображаемой на его карточке.',
     'flat.addAccountBtn': 'Добавить счёт',
-    'flat.currencyNote': 'Значения вводятся в {currency} — текущей валюте отображения портфеля. Измените её переключателем валют над общей суммой.',
+    'flat.currencyNote': 'Значения вводятся в {currency}, текущей валюте отображения портфеля. Измените её переключателем валют над общей суммой.',
 
     'accounts.heading': 'Ваши счета',
     'accounts.sub': 'Обзор отслеживаемых позиций',
@@ -573,13 +575,13 @@ const TRANSLATIONS = {
     'news.sub': 'Последние новости по вашим активам',
     'news.cryptoBadge': 'Крипто',
     'news.marketBadge': 'Рынок',
-    'news.empty': 'Пока нет новостей — добавьте кошелёк, брокерский счёт или монету, чтобы увидеть новости здесь.',
+    'news.empty': 'Пока нет новостей. Добавьте кошелёк, брокерский счёт или монету, чтобы увидеть новости здесь.',
     'news.loading': 'Загрузка новостей…',
     'news.readFull': 'Читать статью полностью',
     'news.noSummary': 'Описание недоступно.',
 
     'expenses.addHeading': 'Добавить вручную',
-    'expenses.addNote': 'Запишите покупку — она попадёт в разбивку по категориям за выбранный ниже период.',
+    'expenses.addNote': 'Запишите покупку. Она попадёт в разбивку по категориям за выбранный ниже период.',
     'expenses.typeLabel': 'Тип',
     'expenses.typeExpense': 'Расход',
     'expenses.typeEarning': 'Доход',
@@ -596,18 +598,23 @@ const TRANSLATIONS = {
     'expenses.accountNone': 'Без привязки к счёту',
     'expenses.accountNote': 'Привязка счёта спишет (или начислит, для дохода) эту сумму с его баланса и обновит оценку дневного дохода.',
     'expenses.addExpenseBtn': 'Добавить расход',
-    'expenses.ioHeading': 'Резервная копия и импорт',
-    'expenses.ioNote': "Экспорт открывает календарь — выберите первый и последний день или всё время. Импорт загружает CSV-файл откуда-то ещё; каждую импортированную строку можно привязать к счёту, как при добавлении вручную.",
-    'expenses.exportBtn': 'Экспорт в CSV',
-    'expenses.importBtn': 'Импорт из CSV',
-    'expenses.importAccountNote': 'Если вы привяжете счёт, каждая импортированная запись изменит его баланс — так же, как при добавлении вручную.',
-    'expenses.importConfirmBtn': 'Импортировать',
-    'expenses.importSummary': 'Найдено записей: {count} — расходов: {expenseCount}, доходов: {earningCount}.',
-    'expenses.importEmpty': 'В этом файле не найдено ни одной подходящей строки.',
-    'expenses.importError': 'Не удалось прочитать файл — убедитесь, что это CSV, экспортированный отсюда (или в том же формате).',
-    'expenses.importDone': 'Импортировано записей: {count}.',
-    'expenses.importDuplicatesSkipped': 'Уже есть в данных: {count} — пропущено.',
-    'expenses.importAllDuplicates': 'Все строки этого файла уже есть в данных — импортировать нечего.',
+    'expenses.ioHeading': "Перенос расходов, добавленных вручную",
+    'expenses.ioNote': "Банковские операции не входят. Подключите банк на другом устройстве, и они появятся сами.",
+    'expenses.exportBtn': "Сохранить в файл",
+    'expenses.exportHint': "Сохраняет расходы, добавленные вручную. Выберите дни или всё время.",
+    'expenses.importBtn': "Загрузить из файла",
+    'expenses.importHint': "Добавляет расходы из сохранённого файла. Уже имеющиеся пропускаются.",
+    'expenses.bankExportHeading': "Банковские операции для таблицы",
+    'expenses.bankExportNote': "Скачивает операции из подключённых банков за выбранные дни, чтобы открыть их в Excel или Google Таблицах.",
+    'expenses.bankExportBtn': "Скачать банковские операции",
+    'expenses.importAccountNote': 'Если выбрать счёт, каждый из этих расходов изменит его баланс, так же, как при добавлении вручную.',
+    'expenses.importConfirmBtn': 'Добавить эти расходы',
+    'expenses.importSummary': 'Найдено записей: {count}, расходов: {expenseCount}, доходов: {earningCount}.',
+    'expenses.importEmpty': 'В этом файле не найдено расходов.',
+    'expenses.importError': 'Не удалось прочитать файл. Используйте файл, созданный кнопкой «Сохранить в файл».',
+    'expenses.importDone': 'Добавлено расходов: {count}.',
+    'expenses.importDuplicatesSkipped': 'Уже есть в данных: {count}, пропущено.',
+    'expenses.importAllDuplicates': 'Всё из этого файла уже есть. Добавлять нечего.',
     'expenses.spendingOverviewHeading': 'Обзор расходов',
     'expenses.viewList': 'Список',
     'expenses.viewWheel': 'Круговая',
@@ -661,7 +668,7 @@ const TRANSLATIONS = {
 
     'nav.budget': 'Бюджет',
     'budget.goalHeading': 'Цель накоплений',
-    'budget.goalNote': 'Задайте цель, а Tradone рассчитает оставшееся — сколько откладывать или к какому сроку.',
+    'budget.goalNote': 'Задайте цель, а Tradone рассчитает оставшееся: сколько откладывать или к какому сроку.',
     'budget.targetLabel': 'Сумма цели',
     'budget.solveForLabel': 'Рассчитать',
     'budget.solveByDate': 'Необходимый темп накоплений',
@@ -672,14 +679,14 @@ const TRANSLATIONS = {
     'budget.perWeek': 'Неделю',
     'budget.perMonth': 'Месяц',
     'budget.dataSourceLabel': 'Откуда брать доступную сумму для накоплений?',
-    'budget.sourceTracked': 'Из учёта расходов',
+    'budget.sourceTracked': 'Мои операции',
     'budget.sourceManual': 'Ввести вручную',
     'budget.historyWindowLabel': 'Усреднять за',
     'budget.historyOneMonth': 'Последний месяц',
     'budget.historyThreeMonths': 'Последние 3 месяца',
     'budget.historySixMonths': 'Последние 6 месяцев',
     'budget.manualIncomeLabel': 'Доход в неделю',
-    'budget.manualCategoriesNote': 'Расходы по категориям за неделю — оставьте 0, если категория не подходит.',
+    'budget.manualCategoriesNote': 'Расходы по категориям за неделю. Оставьте 0, если категория не подходит.',
     'budget.saveBtn': 'Сохранить цель',
     'budget.resultsHeading': 'Ваш план',
     'budget.resultsHeadingNamed': 'Ваш план для «{name}»',
@@ -709,39 +716,36 @@ const TRANSLATIONS = {
     'budget.unnamedGoal': 'Цель {n}',
     'budget.removeGoalTitle': 'Удалить эту цель',
     'budget.newGoalBtn': 'Новая цель',
-    'budget.noDiscretionarySpend': '✅ На этой неделе и в этом месяце нет трат в категориях низкого приоритета — отлично.',
-    'budget.discretionaryLine': '🧾 В этом месяце вы потратили {amount} на менее важные категории — {breakdown}.',
-    'budget.discretionaryWeekLine': '🧾 На этой неделе: {amount} на менее важные категории — {breakdown}.',
-    'budget.discretionaryMonthLine': '📅 За этот месяц: {amount} всего — {breakdown}.',
+    'budget.noDiscretionarySpend': '✅ На этой неделе и в этом месяце нет трат в категориях низкого приоритета, отлично.',
+    'budget.discretionaryLine': '🧾 В этом месяце вы потратили {amount} на менее важные категории: {breakdown}.',
+    'budget.discretionaryWeekLine': '🧾 На этой неделе: {amount} на менее важные категории: {breakdown}.',
+    'budget.discretionaryMonthLine': '📅 За этот месяц: {amount} всего ({breakdown}).',
     'budget.noGoalsPrompt': 'Задайте цель ниже, чтобы увидеть, как это соотносится с тем, к чему вы идёте.',
-    'budget.goalComparisonLine': '🎯 Это {pct}% от вашей цели «{name}» ({target}) — на основе трат этого месяца в категориях низкого приоритета.',
+    'budget.goalComparisonLine': '🎯 Это {pct}% от вашей цели «{name}» ({target}), на основе трат этого месяца в категориях низкого приоритета.',
     'settings.categoryImportanceHeading': 'Важность категорий',
-    'settings.categoryImportanceNote': 'Используется на вкладке «Бюджет», чтобы отличать необходимые траты от необязательных — 1 легче всего сократить, 5 — необходимо. Встроенные категории оценены автоматически; здесь оцените те, что вы добавили сами. Категория, которую вы ещё не оценили, начинается посередине.',
+    'settings.categoryImportanceNote': 'Используется на вкладке «Бюджет», чтобы отличать необходимые траты от необязательных: 1 легче всего сократить, 5 значит необходимо. Встроенные категории оценены автоматически; здесь оцените те, что вы добавили сами. Категория, которую вы ещё не оценили, начинается посередине.',
     'settings.categoryImportanceEmpty': 'Вы ещё не добавили своих категорий. Добавьте категорию в списке «Категория» в форме «Добавить вручную» на вкладке «Расходы», затем оцените её здесь.',
 
 
     'settings.heading': 'Настройки отображения',
     'settings.sub': 'Определяет формат чисел во всей панели',
     'settings.decimalPlacesLabel': 'Знаков после запятой',
-    'settings.decimalOption0': '0 — напр. $1,234',
-    'settings.decimalOption1': '1 — напр. $1,234.5',
-    'settings.decimalOption2': '2 — напр. $1,234.56',
-    'settings.decimalOption3': '3 — напр. $1,234.567',
-    'settings.decimalOption4': '4 — напр. $1,234.5678',
+    'settings.decimalOption0': '0 (напр. $1,234)',
+    'settings.decimalOption1': '1 (напр. $1,234.5)',
+    'settings.decimalOption2': '2 (напр. $1,234.56)',
+    'settings.decimalOption3': '3 (напр. $1,234.567)',
+    'settings.decimalOption4': '4 (напр. $1,234.5678)',
     'settings.separatorLabel': 'Разделитель дробной части',
-    'settings.separatorPeriod': 'Точка — 1,234.56',
-    'settings.separatorComma': 'Запятая — 1.234,56',
-    'settings.separatorSpace': 'Пробел — 1 234.56',
+    'settings.separatorPeriod': 'Точка (1,234.56)',
+    'settings.separatorComma': 'Запятая (1.234,56)',
+    'settings.separatorSpace': 'Пробел (1 234.56)',
     'settings.languageLabel': 'Язык',
     'settings.stakedLabel': 'Застейканные криптопозиции',
-    'settings.stakedMerged': 'Объединять с ликвидным балансом — одна общая строка на монету',
-    'settings.stakedSeparate': 'Показывать отдельно — застейканные и ликвидные в своих строках',
+    'settings.stakedMerged': 'Объединять с ликвидным балансом: одна общая строка на монету',
+    'settings.stakedSeparate': 'Показывать отдельно: застейканные и ликвидные в своих строках',
     'settings.weekStartLabel': 'Неделя начинается с',
     'settings.weekStartMonday': 'Понедельника',
     'settings.weekStartSunday': 'Воскресенья',
-    'settings.vaultBackupHeading': 'Перенос на другое устройство',
-    'settings.vaultBackupNote': 'Скачивает весь ваш аккаунт — счета, кошельки, расходы, всё — в виде зашифрованного файла. Он бесполезен без вашей парольной фразы, даже для того, у кого окажется этот файл, поэтому его можно безопасно передать по почте, через USB или облачный диск. На новом устройстве выберите «Восстановить из файла резервной копии» на экране регистрации и введите ту же парольную фразу.',
-    'settings.vaultExportBtn': 'Скачать зашифрованную копию',
 
     'card.cryptoPortfolio': 'Криптопортфель',
     'card.avanza': 'Avanza',
@@ -749,10 +753,10 @@ const TRANSLATIONS = {
     'card.noSourcesLoaded': 'Источники не загружены',
     'card.walletStakedPositions': 'Кошелёк + застейканные позиции',
     'card.trackedPosition': 'Отслеживаемая позиция',
-    'card.cryptoDisclaimer': 'Стоимость выше учитывает только позиции ETH, Solana, Litecoin, Stellar, XRP и TON с известной исторической ценой (см. счётчик покрытия) — у BNB Smart Chain, Optimism и NEAR пока нет данных о базовой стоимости (для истории транзакций нужен платный API эксплорера), поэтому они полностью учитываются в текущей стоимости с предполагаемой базовой стоимостью $0, т.е. вся их стоимость отображается как прибыль/убыток. Текущая стоимость − Базовая стоимость всегда равна показанной прибыли/убытку. «Первое поступление» — это момент, когда актив впервые оказался в этом кошельке, не обязательно момент покупки, поэтому перевод между вашими же кошельками может показать фиктивную прибыль или убыток. Цены определяются только для активов, полученных за последние 365 дней (ограничение бесплатного тарифа CoinGecko). Наведите на позицию и нажмите ×, чтобы скрыть её (например, спам-airdrop).',
+    'card.cryptoDisclaimer': 'Стоимость выше учитывает только позиции ETH, Solana, Litecoin, Stellar, XRP и TON с известной исторической ценой (см. счётчик покрытия). У BNB Smart Chain, Optimism и NEAR пока нет данных о базовой стоимости (для истории транзакций нужен платный API эксплорера), поэтому они полностью учитываются в текущей стоимости с предполагаемой базовой стоимостью $0, т.е. вся их стоимость отображается как прибыль/убыток. Текущая стоимость − Базовая стоимость всегда равна показанной прибыли/убытку. «Первое поступление» означает момент, когда актив впервые оказался в этом кошельке, не обязательно момент покупки, поэтому перевод между вашими же кошельками может показать фиктивную прибыль или убыток. Цены определяются только для активов, полученных за последние 365 дней (ограничение бесплатного тарифа CoinGecko). Наведите на позицию и нажмите ×, чтобы скрыть её (например, спам-airdrop).',
     'card.showAll': 'показать все',
     'card.linkedExpenses': 'Транзакции за последние 7 дней',
-    'card.noLinkedExpenses': 'К этому счёту пока не привязано ни одного расхода — привяжите его на странице «Расходы».',
+    'card.noLinkedExpenses': 'К этому счёту пока не привязано ни одного расхода. Привяжите его на странице «Расходы».',
     'card.noRecentLinkedExpenses': 'За последние 7 дней ничего нет.',
     'card.viewAllExpenses': 'Смотреть все →',
 
@@ -807,7 +811,7 @@ const TRANSLATIONS = {
     'nav.settings': '设置',
 
     'hero.eyebrow': '投资组合仪表盘',
-    'hero.title': '在一个地方监控您的加密货币和券商持仓。',
+    'hero.title': '在一个地方查看您的银行、券商和加密货币。',
     'hero.copy': '添加钱包地址和券商账户，一目了然地追踪当前余额。',
     'hero.loggedInAs': '当前登录：',
     'hero.logout': '退出登录',
@@ -818,7 +822,7 @@ const TRANSLATIONS = {
     'heroCard.displayCurrency': '显示货币',
 
     'addAccount.heading': '添加账户',
-    'addAccount.note': '选择一种类型进行实时连接——持仓将直接合并到下方的账户中。',
+    'addAccount.note': '选择一种类型进行实时连接，持仓将直接合并到下方的账户中。',
     'addAccount.typeLabel': '账户类型',
 
     'accountType.crypto': '加密钱包',
@@ -830,7 +834,7 @@ const TRANSLATIONS = {
     'accountType.retirement': '退休账户',
     'accountType.other': '其他',
 
-    'crypto.note': '粘贴任意钱包地址——Ethereum、BNB Smart Chain、Optimism、Solana、NEAR、XRP、Litecoin、Stellar 或 TON——系统会自动识别链并合并到您的"加密投资组合"卡片中。0x… 开头的地址会同时在 Ethereum、BNB Smart Chain 和 Optimism 上查询，因为同一地址可能在这三条链上都持有资产。',
+    'crypto.note': '粘贴任意钱包地址（Ethereum、BNB Smart Chain、Optimism、Solana、NEAR、XRP、Litecoin、Stellar 或 TON），系统会自动识别链并合并到您的"加密投资组合"卡片中。0x… 开头的地址会同时在 Ethereum、BNB Smart Chain 和 Optimism 上查询，因为同一地址可能在这三条链上都持有资产。',
     'crypto.walletAddressLabel': '钱包地址',
     'crypto.loadWalletBtn': '加载钱包',
     'crypto.manualToggle': '改为手动输入',
@@ -838,11 +842,11 @@ const TRANSLATIONS = {
     'crypto.coinSymbolLabel': '币种符号',
     'crypto.coinAmountLabel': '币的数量',
     'crypto.coingeckoLabel': 'CoinGecko 链接（可选）',
-    'crypto.coingeckoNote': '如果填写，当前价值会根据该币种的实时价格自动计算——此时可将下方的价值留空。',
+    'crypto.coingeckoNote': '如果填写，当前价值会根据该币种的实时价格自动计算，此时可将下方的价值留空。',
     'crypto.currentValueLabel': '当前价值（USD）',
     'crypto.addPositionBtn': '添加加密持仓',
     'crypto.logSaleToggle': '记录一笔卖出',
-    'crypto.logSaleNote': '钱包活动无法可靠区分卖出与转到自己的其他钱包、兑换或质押存入——因此卖出记录需要手动填写，而不是自动检测。',
+    'crypto.logSaleNote': '钱包活动无法可靠区分卖出与转到自己的其他钱包、兑换或质押存入，因此卖出记录需要手动填写，而不是自动检测。',
     'crypto.saleDateLabel': '卖出日期',
     'crypto.saleQuantityLabel': '卖出数量',
     'crypto.saleBuyPriceLabel': '每枚买入价（USD）',
@@ -867,7 +871,7 @@ const TRANSLATIONS = {
     'broker.mainBrokeragePlaceholder': '例如：主券商账户',
     'broker.addAccountBtn': '添加券商账户',
 
-    'paypal.note': '需要拥有带 REST API 应用的 PayPal 商业账户——请在 developer.paypal.com 创建一个，并在下方粘贴其 Client ID 和 Secret。个人 PayPal 账户没有读取余额的 API。',
+    'paypal.note': '需要拥有带 REST API 应用的 PayPal 商业账户，请在 developer.paypal.com 创建一个，并在下方粘贴其 Client ID 和 Secret。个人 PayPal 账户没有读取余额的 API。',
     'paypal.clientIdLabel': 'Client ID',
     'paypal.clientIdPlaceholder': 'PayPal REST API Client ID',
     'paypal.clientSecretLabel': 'Client Secret',
@@ -885,7 +889,7 @@ const TRANSLATIONS = {
     'flat.annualReturnLabel': '预期年化收益率（%）',
     'flat.annualReturnNote': '用于估算该账户的日常收益，并显示在其卡片上。',
     'flat.addAccountBtn': '添加账户',
-    'flat.currencyNote': '数值以 {currency} 输入——即投资组合当前的显示货币。可通过总额上方的货币切换器更改。',
+    'flat.currencyNote': '数值以 {currency} 输入，即投资组合当前的显示货币。可通过总额上方的货币切换器更改。',
 
     'accounts.heading': '您的账户',
     'accounts.sub': '已追踪持仓概览',
@@ -902,13 +906,13 @@ const TRANSLATIONS = {
     'news.sub': '与您持仓相关的最新头条',
     'news.cryptoBadge': '加密货币',
     'news.marketBadge': '市场',
-    'news.empty': '暂无新闻——添加钱包、券商账户或币种后即可在此查看头条新闻。',
+    'news.empty': '暂无新闻，添加钱包、券商账户或币种后即可在此查看头条新闻。',
     'news.loading': '正在加载新闻…',
     'news.readFull': '阅读全文',
     'news.noSummary': '暂无摘要。',
 
     'expenses.addHeading': '手动添加',
-    'expenses.addNote': '记录一笔消费——它会计入下方所选周期的分类统计中。',
+    'expenses.addNote': '记录一笔消费，它会计入下方所选周期的分类统计中。',
     'expenses.typeLabel': '类型',
     'expenses.typeExpense': '支出',
     'expenses.typeEarning': '收入',
@@ -924,18 +928,23 @@ const TRANSLATIONS = {
     'expenses.accountNone': '不关联账户',
     'expenses.accountNote': '关联账户会从其余额中扣除（收入则增加）此金额，并刷新其每日收益估算。',
     'expenses.addExpenseBtn': '添加支出',
-    'expenses.ioHeading': '备份与导入',
-    'expenses.ioNote': "导出会打开日历 —— 选择第一天和最后一天，或选择全部时间。导入可从其他地方载入 CSV；每条导入的记录都可以像手动添加一样关联到一个账户。",
-    'expenses.exportBtn': '导出为 CSV',
-    'expenses.importBtn': '从 CSV 导入',
-    'expenses.importAccountNote': '如果关联账户，每条导入的记录都会像手动添加一样调整其余额。',
-    'expenses.importConfirmBtn': '导入',
-    'expenses.importSummary': '共找到 {count} 条记录 —— 支出 {expenseCount} 条，收入 {earningCount} 条。',
-    'expenses.importEmpty': '该文件中没有找到有效的记录行。',
-    'expenses.importError': '无法读取该文件 —— 请确认它是从本应用导出的 CSV（或相同格式）。',
-    'expenses.importDone': '已导入 {count} 条记录。',
-    'expenses.importDuplicatesSkipped': '{count} 条已存在于数据中 —— 已跳过。',
-    'expenses.importAllDuplicates': '该文件中的记录已全部存在于数据中 —— 没有可导入的新记录。',
+    'expenses.ioHeading': "转移手动添加的支出",
+    'expenses.ioNote': "不包括银行交易，在另一台设备上连接银行后，它们会自动回来。",
+    'expenses.exportBtn': "保存到文件",
+    'expenses.exportHint': "保存您手动添加的支出。选择日期，或全部时间。",
+    'expenses.importBtn': "从文件载入",
+    'expenses.importHint': "添加已保存文件中的支出。已有的会被跳过。",
+    'expenses.bankExportHeading': "用于电子表格的银行交易",
+    'expenses.bankExportNote': "下载已连接银行在所选日期内的交易，可在 Excel 或 Google 表格中打开。",
+    'expenses.bankExportBtn': "下载银行交易",
+    'expenses.importAccountNote': '如果选择账户，这些支出都会像手动添加一样改变其余额。',
+    'expenses.importConfirmBtn': '添加这些支出',
+    'expenses.importSummary': '共找到 {count} 条记录，支出 {expenseCount} 条，收入 {earningCount} 条。',
+    'expenses.importEmpty': '该文件中没有找到支出。',
+    'expenses.importError': '无法读取该文件，请使用“保存到文件”生成的文件。',
+    'expenses.importDone': '已添加 {count} 条支出。',
+    'expenses.importDuplicatesSkipped': '{count} 条已存在于数据中，已跳过。',
+    'expenses.importAllDuplicates': '该文件中的内容已全部存在，没有新内容可添加。',
     'expenses.spendingOverviewHeading': '支出概览',
     'expenses.viewList': '列表',
     'expenses.viewWheel': '饼图',
@@ -989,7 +998,7 @@ const TRANSLATIONS = {
 
     'nav.budget': '预算',
     'budget.goalHeading': '储蓄目标',
-    'budget.goalNote': '设定目标，Tradone 会计算另一半——该存多少，或何时能达成。',
+    'budget.goalNote': '设定目标，Tradone 会计算另一半：该存多少，或何时能达成。',
     'budget.targetLabel': '目标金额',
     'budget.solveForLabel': '计算目标',
     'budget.solveByDate': '所需储蓄速度',
@@ -1000,14 +1009,14 @@ const TRANSLATIONS = {
     'budget.perWeek': '周',
     'budget.perMonth': '月',
     'budget.dataSourceLabel': '可用储蓄的数据来源？',
-    'budget.sourceTracked': '使用我的支出记录',
+    'budget.sourceTracked': '我的交易',
     'budget.sourceManual': '手动输入',
     'budget.historyWindowLabel': '平均周期',
     'budget.historyOneMonth': '最近一个月',
     'budget.historyThreeMonths': '最近 3 个月',
     'budget.historySixMonths': '最近 6 个月',
     'budget.manualIncomeLabel': '每周收入',
-    'budget.manualCategoriesNote': '各类别每周支出——不适用的类别留 0 即可。',
+    'budget.manualCategoriesNote': '各类别每周支出，不适用的类别留 0 即可。',
     'budget.saveBtn': '保存目标',
     'budget.resultsHeading': '你的计划',
     'budget.resultsHeadingNamed': '"{name}"的计划',
@@ -1037,39 +1046,36 @@ const TRANSLATIONS = {
     'budget.unnamedGoal': '目标 {n}',
     'budget.removeGoalTitle': '删除此目标',
     'budget.newGoalBtn': '新目标',
-    'budget.noDiscretionarySpend': '✅ 本周和本月在低优先级类别均没有支出 —— 很好。',
-    'budget.discretionaryLine': '🧾 本月你在低优先级类别花费了 {amount} —— {breakdown}。',
-    'budget.discretionaryWeekLine': '🧾 本周：{amount} 用于低优先级类别 —— {breakdown}。',
-    'budget.discretionaryMonthLine': '📅 本月累计：{amount} —— {breakdown}。',
+    'budget.noDiscretionarySpend': '✅ 本周和本月在低优先级类别均没有支出，很好。',
+    'budget.discretionaryLine': '🧾 本月你在低优先级类别花费了 {amount}：{breakdown}。',
+    'budget.discretionaryWeekLine': '🧾 本周：{amount} 用于低优先级类别：{breakdown}。',
+    'budget.discretionaryMonthLine': '📅 本月累计：{amount}（{breakdown}）。',
     'budget.noGoalsPrompt': '在下方设定目标，查看这与你的目标相比如何。',
-    'budget.goalComparisonLine': '🎯 这相当于你的"{name}"（{target}）目标的 {pct}% —— 基于本月低优先级类别的支出。',
+    'budget.goalComparisonLine': '🎯 这相当于你的"{name}"（{target}）目标的 {pct}%，基于本月低优先级类别的支出。',
     'settings.categoryImportanceHeading': '类别重要性',
-    'settings.categoryImportanceNote': '预算页面用它区分必要支出和非必要支出 —— 1 最容易削减，5 最为必要。内置类别已自动评分；您自己添加的类别在这里评分。尚未设置的类别默认为中等。',
+    'settings.categoryImportanceNote': '预算页面用它区分必要支出和非必要支出：1 最容易削减，5 最为必要。内置类别已自动评分；您自己添加的类别在这里评分。尚未设置的类别默认为中等。',
     'settings.categoryImportanceEmpty': '您还没有添加自己的类别。请在“支出”页面“手动添加”表单的类别列表中添加，然后在这里评分。',
 
 
     'settings.heading': '显示设置',
     'settings.sub': '控制整个仪表盘中数字的显示格式',
     'settings.decimalPlacesLabel': '小数位数',
-    'settings.decimalOption0': '0 — 例如 $1,234',
-    'settings.decimalOption1': '1 — 例如 $1,234.5',
-    'settings.decimalOption2': '2 — 例如 $1,234.56',
-    'settings.decimalOption3': '3 — 例如 $1,234.567',
-    'settings.decimalOption4': '4 — 例如 $1,234.5678',
+    'settings.decimalOption0': '0 (例如 $1,234)',
+    'settings.decimalOption1': '1 (例如 $1,234.5)',
+    'settings.decimalOption2': '2 (例如 $1,234.56)',
+    'settings.decimalOption3': '3 (例如 $1,234.567)',
+    'settings.decimalOption4': '4 (例如 $1,234.5678)',
     'settings.separatorLabel': '小数分隔符',
-    'settings.separatorPeriod': '句点 — 1,234.56',
-    'settings.separatorComma': '逗号 — 1.234,56',
-    'settings.separatorSpace': '空格 — 1 234.56',
+    'settings.separatorPeriod': '句点 (1,234.56)',
+    'settings.separatorComma': '逗号 (1.234,56)',
+    'settings.separatorSpace': '空格 (1 234.56)',
     'settings.languageLabel': '语言',
     'settings.stakedLabel': '质押中的加密持仓',
-    'settings.stakedMerged': '与活期余额合并 — 每个币种一行',
-    'settings.stakedSeparate': '单独显示 — 质押与活期各自成行',
+    'settings.stakedMerged': '与活期余额合并：每个币种一行',
+    'settings.stakedSeparate': '单独显示：质押与活期各自成行',
     'settings.weekStartLabel': '一周从',
     'settings.weekStartMonday': '星期一开始',
     'settings.weekStartSunday': '星期日开始',
-    'settings.vaultBackupHeading': '转移到另一台设备',
-    'settings.vaultBackupNote': '将您的整个账户 —— 账户、钱包、支出，所有数据 —— 下载为一个加密文件。即使文件落入他人手中，没有您的密码短语也无法读取，因此可以安全地通过邮件、U 盘或云盘传输。在新设备上，请在注册页面选择"从备份文件恢复"，并输入相同的密码短语。',
-    'settings.vaultExportBtn': '下载加密备份',
 
     'card.cryptoPortfolio': '加密投资组合',
     'card.avanza': 'Avanza',
@@ -1077,10 +1083,10 @@ const TRANSLATIONS = {
     'card.noSourcesLoaded': '尚未加载任何来源',
     'card.walletStakedPositions': '钱包 + 质押持仓',
     'card.trackedPosition': '已追踪持仓',
-    'card.cryptoDisclaimer': '以上成本仅反映 ETH、Solana、Litecoin、Stellar、XRP 和 TON 中具有已知历史价格的持仓（见覆盖计数）——BNB Smart Chain、Optimism 和 NEAR 目前完全没有成本数据（其交易历史需要付费的浏览器 API），因此它们会以假定成本 $0 计入当前价值，也就是说它们的全部价值都会显示为盈亏。当前价值 − 成本 始终等于显示的盈亏。"首次收到"指资产首次进入该钱包的时间，不一定是购买时间，因此在您自己的钱包之间转账可能会显示虚假的盈利或亏损。价格仅能解析最近 365 天内收到的资产（CoinGecko 免费套餐的限制）。将鼠标悬停在持仓上并点击 × 即可隐藏它（例如垃圾空投）。',
+    'card.cryptoDisclaimer': '以上成本仅反映 ETH、Solana、Litecoin、Stellar、XRP 和 TON 中具有已知历史价格的持仓（见覆盖计数）。BNB Smart Chain、Optimism 和 NEAR 目前完全没有成本数据（其交易历史需要付费的浏览器 API），因此它们会以假定成本 $0 计入当前价值，也就是说它们的全部价值都会显示为盈亏。当前价值 − 成本 始终等于显示的盈亏。"首次收到"指资产首次进入该钱包的时间，不一定是购买时间，因此在您自己的钱包之间转账可能会显示虚假的盈利或亏损。价格仅能解析最近 365 天内收到的资产（CoinGecko 免费套餐的限制）。将鼠标悬停在持仓上并点击 × 即可隐藏它（例如垃圾空投）。',
     'card.showAll': '显示全部',
     'card.linkedExpenses': '最近 7 天的交易',
-    'card.noLinkedExpenses': '此账户尚未关联任何支出 —— 请在支出页面关联一笔。',
+    'card.noLinkedExpenses': '此账户尚未关联任何支出，请在支出页面关联一笔。',
     'card.noRecentLinkedExpenses': '最近 7 天没有记录。',
     'card.viewAllExpenses': '查看全部 →',
 
@@ -1126,9 +1132,9 @@ function tPositionsHidden(n) {
 }
 
 function tMoreLinkedExpenses(n) {
-  if (currentLanguage === 'ru') return `+ ещё ${n} старше 7 дней — смотреть все на странице «Расходы»`;
-  if (currentLanguage === 'zh') return `另有 ${n} 笔 7 天前的记录 —— 前往支出页面查看全部`;
-  return `+${n} more from before that — view all on the Expenses page`;
+  if (currentLanguage === 'ru') return `+ ещё ${n} старше 7 дней. Смотреть все на странице «Расходы»`;
+  if (currentLanguage === 'zh') return `另有 ${n} 笔 7 天前的记录，前往支出页面查看全部`;
+  return `+${n} more from before that. View all on the Expenses page`;
 }
 
 function tCoverageLabel(known, total) {
@@ -1325,7 +1331,7 @@ const EYE_OFF_ICON = `${EYE_ICON}<path d="M3 3l18 18" stroke="currentColor" stro
 
 function cardEyeButtonHtml(id) {
   const excluded = excludedCardIds.has(id);
-  const title = excluded ? 'Not counted in the total portfolio — click to count it' : 'Counted in the total portfolio — click to leave it out';
+  const title = excluded ? 'Not counted in the total portfolio. Click to count it' : 'Counted in the total portfolio. Click to leave it out';
   return `<button type="button" class="card-eye-btn${excluded ? ' off' : ''}" data-exclude-toggle="${escapeHtml(id)}" title="${title}" aria-label="${title}" aria-pressed="${excluded}">
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">${excluded ? EYE_OFF_ICON : EYE_ICON}</svg>
   </button>`;
@@ -1911,7 +1917,7 @@ flatForm.addEventListener('submit', (event) => {
   // See the matching guard in the edit-save handler above — converting
   // against a not-yet-loaded rate would store the wrong balance.
   if (displayCurrency !== 'USD' && exchangeRates[displayCurrency] == null) {
-    alert('Exchange rates are still loading — try again in a moment.');
+    alert('Exchange rates are still loading. Try again in a moment.');
     return;
   }
 
@@ -2277,7 +2283,7 @@ function renderExpenseAccountOptions() {
   const linkable = accounts.filter((a) => a.type !== 'wallet');
   expenseAccountSelect.innerHTML = [
     `<option value="" data-i18n="expenses.accountNone">${t('expenses.accountNone')}</option>`,
-    ...linkable.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name || t(`accountType.${a.type}`))} — ${t(`accountType.${a.type}`)}</option>`)
+    ...linkable.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name || t(`accountType.${a.type}`))} · ${t(`accountType.${a.type}`)}</option>`)
   ].join('');
   // Keep whatever was selected if that account still exists (e.g. a
   // re-render triggered by something unrelated mid-edit); otherwise fall
@@ -2811,6 +2817,18 @@ function escapeCsvField(value) {
   return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
 }
 
+// A spreadsheet treats text starting with =, +, - or @ as a formula; a
+// leading ' keeps it plain text. Loading a saved file takes the ' off again.
+function csvSafeText(value) {
+  const str = String(value ?? '');
+  return /^[=+\-@]/.test(str) ? `'${str}` : str;
+}
+
+function csvUnsafeText(value) {
+  const str = String(value ?? '');
+  return /^'[=+\-@]/.test(str) ? str.slice(1) : str;
+}
+
 function expensesToCsv(entries) {
   const header = ['Date', 'Type', 'Category', 'Description', 'Amount (USD)'];
   const rows = entries.map((e) => {
@@ -2819,7 +2837,7 @@ function expensesToCsv(entries) {
     // since-deleted category shouldn't export as a raw UUID.
     const catMap = categoryMapForType(e.type);
     const cat = catMap.get(e.category) || catMap.get('other');
-    return [e.date, e.type, categoryLabel(cat, e.type), e.description || '', e.amount.toFixed(2)];
+    return [e.date, e.type, csvSafeText(categoryLabel(cat, e.type)), csvSafeText(e.description || ''), e.amount.toFixed(2)];
   });
   return [header, ...rows].map((row) => row.map(escapeCsvField).join(',')).join('\r\n');
 }
@@ -2842,8 +2860,42 @@ function downloadExpensesCsv(start, end) {
   const a = document.createElement('a');
   a.href = url;
   a.download = start && end
-    ? `tradone-expenses-${start}_to_${end}.csv`
-    : `tradone-expenses-${todayLocalISODate()}.csv`;
+    ? `tradone-manual-expenses-${start}_to_${end}.csv`
+    : `tradone-manual-expenses-${todayLocalISODate()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+// Settings → "Download bank transactions": the connected banks'
+// transactions (the same list the Live expenses panel feeds the Expenses
+// page) for the days picked, in each bank's own amount and currency — a
+// spreadsheet copy, not something to load back in.
+function transactionsToCsv(entries) {
+  const header = ['Date', 'Type', 'Category', 'Description', 'Amount', 'Currency'];
+  const rows = entries.map((e) => {
+    const { type, cat } = expenseEntryTypeAndCategory(e);
+    return [e.date, type, csvSafeText(categoryLabel(cat, type)), csvSafeText(e.description || ''), String(e.amountOriginal), e.amountCurrency];
+  });
+  return [header, ...rows].map((row) => row.map(escapeCsvField).join(',')).join('\r\n');
+}
+
+function downloadTransactionsCsv(start, end) {
+  const entries = liveExpenseEntries()
+    .filter((e) => isExpenseWithinPeriod(e.date, start, end))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  if (!entries.length) {
+    alert(t('expenses.exportEmpty'));
+    return;
+  }
+  const blob = new Blob([transactionsToCsv(entries)], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = start && end
+    ? `tradone-bank-transactions-${start}_to_${end}.csv`
+    : `tradone-bank-transactions-${todayLocalISODate()}.csv`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -2945,7 +2997,7 @@ function setupExpenseCsvIO() {
     const linkable = accounts.filter((a) => a.type !== 'wallet');
     importAccountSelect.innerHTML = [
       `<option value="" data-i18n="expenses.accountNone">${t('expenses.accountNone')}</option>`,
-      ...linkable.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name || t(`accountType.${a.type}`))} — ${t(`accountType.${a.type}`)}</option>`)
+      ...linkable.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name || t(`accountType.${a.type}`))} · ${t(`accountType.${a.type}`)}</option>`)
     ].join('');
     refreshCustomSelect(importAccountSelect);
   }
@@ -2954,6 +3006,10 @@ function setupExpenseCsvIO() {
   // day (or "All time"), and the download starts from there.
   exportBtn.addEventListener('click', () => {
     openDatePicker(exportBtn, { range: { onPick: downloadExpensesCsv } });
+  });
+  const bankExportBtn = document.getElementById('settings-bank-export-btn');
+  bankExportBtn.addEventListener('click', () => {
+    openDatePicker(bankExportBtn, { range: { onPick: downloadTransactionsCsv } });
   });
   importBtn.addEventListener('click', () => importFile.click());
 
@@ -2977,7 +3033,7 @@ function setupExpenseCsvIO() {
           const amount = Number(amountRaw);
           if (!Number.isFinite(amount) || amount <= 0) continue;
           const type = (typeRaw || '').trim().toLowerCase() === 'earning' ? 'earning' : 'expense';
-          parsed.push({ date, type, categoryRaw: (categoryRaw || '').trim(), description: (descriptionRaw || '').trim(), amount });
+          parsed.push({ date, type, categoryRaw: csvUnsafeText((categoryRaw || '').trim()), description: csvUnsafeText((descriptionRaw || '').trim()), amount });
         }
 
         if (!parsed.length) {
@@ -3070,29 +3126,6 @@ function setupExpenseCsvIO() {
 }
 
 setupExpenseCsvIO();
-
-// Settings → "Download encrypted backup" — see Vault.exportBackup above for
-// why this is safe to move by email/USB/cloud drive: it's the vault's raw
-// still-encrypted records, never decrypted here, useless without the
-// passphrase even to whoever ends up holding the file.
-document.getElementById('settings-vault-export-btn').addEventListener('click', () => {
-  withLoading(async () => {
-    try {
-      const backup = await Vault.exportBackup();
-      const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `tradone-vault-backup-${todayLocalISODate()}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      alert(err.message || 'Failed to export backup.');
-    }
-  });
-});
 
 expensePeriodSelect.addEventListener('change', () => {
   expenseCustomRange.style.display = expensePeriodSelect.value === 'custom' ? '' : 'none';
@@ -3361,7 +3394,7 @@ function renderExpenseCalendar() {
       // they only get a tooltip.
       const dateLabel = parseISODateLocal(iso).toLocaleDateString('en-US', { dateStyle: 'medium' });
       const dayAttrs = !sums ? ''
-        : outside ? ` title="${dateLabel} — counted in this week's total, not in the month's"`
+        : outside ? ` title="${dateLabel}: counted in this week's total, not in the month's"`
         : ` data-cal-day="${iso}" role="button" tabindex="0" title="Show entries for ${dateLabel}"`;
       cells += `
         <div class="${classes.join(' ')}" style="animation-delay:${i * 10}ms"${dayAttrs}>
@@ -3373,7 +3406,7 @@ function renderExpenseCalendar() {
 
     const weekHasActivity = weekSpent > 0 || weekEarned > 0;
     const weekNet = weekEarned - weekSpent;
-    const weekTotalLabel = weekHasActivity ? `${weekNet >= 0 ? '+' : ''}${fmtCurrency(weekNet, 'USD')}` : '—';
+    const weekTotalLabel = weekHasActivity ? `${weekNet >= 0 ? '+' : ''}${fmtCurrency(weekNet, 'USD')}` : '-';
     const weekTotalClass = weekHasActivity ? gainClass(weekNet) : 'expense-calendar-week-total-empty';
     cells += `<div class="expense-calendar-week-total ${weekTotalClass}">${weekTotalLabel}</div>`;
   }
@@ -3421,7 +3454,7 @@ function renderExpenseBreakdown(periodExpenses, total) {
     .filter((row) => row.amount > 0)
     .sort((a, b) => b.amount - a.amount);
 
-  expenseTopCategoryEl.textContent = rows.length ? categoryLabel(rows[0], rows[0].type) : '—';
+  expenseTopCategoryEl.textContent = rows.length ? categoryLabel(rows[0], rows[0].type) : '-';
 
   if (expenseViewMode === 'calendar') {
     expenseBreakdownEl.innerHTML = renderExpenseCalendar();
@@ -3887,7 +3920,7 @@ function subscriptionRowHtml(s, { ended = false, dismissed = false } = {}) {
     : s.nextDate ? `next ${escapeHtml(formatShortDate(s.nextDate))} (${relativeDaysLabel(s.nextDate)})` : '';
   const action = dismissed
     ? `<button type="button" class="link-btn" data-subscription-undo="${escapeHtml(s.key)}">Undo</button>`
-    : `<button type="button" class="link-btn subscription-dismiss" data-subscription-dismiss="${escapeHtml(s.key)}" title="Not a subscription — stop listing it">Not a subscription</button>`;
+    : `<button type="button" class="link-btn subscription-dismiss" data-subscription-dismiss="${escapeHtml(s.key)}" title="Not a subscription. Stop listing it">Not a subscription</button>`;
   return `
     <li class="subscription-row${ended ? ' ended' : ''}">
       ${categorySwatchHtml(cat)}
@@ -3916,8 +3949,8 @@ function renderSubscriptions() {
   const increases = active.filter((s) => s.priceChange && s.priceChange.to > s.priceChange.from);
 
   const insights = [
-    ...overlaps.map((o) => `<li>You pay for <strong>${o.subs.length} ${escapeHtml(o.family)}</strong> services — ${o.subs.map((s) => escapeHtml(s.name)).join(', ')} — <strong>${fmtCurrency(o.subs.reduce((sum, s) => sum + s.monthlyUSD, 0), 'USD')}/month</strong> together.</li>`),
-    ...increases.map((s) => `<li><strong>${escapeHtml(s.name)}</strong> went up from ${escapeHtml(formatBankAmount(s.priceChange.from, s.currency))} to ${escapeHtml(formatBankAmount(s.priceChange.to, s.currency))} — ${fmtCurrency(convertToUSD((s.priceChange.to - s.priceChange.from) * s.cycle.perYear, s.currency), 'USD')} more per year.</li>`),
+    ...overlaps.map((o) => `<li>You pay for <strong>${o.subs.length} ${escapeHtml(o.family)}</strong> services (${o.subs.map((s) => escapeHtml(s.name)).join(', ')}, <strong>${fmtCurrency(o.subs.reduce((sum, s) => sum + s.monthlyUSD, 0), 'USD')}/month</strong> together.</li>`),
+    ...increases.map((s) => `<li><strong>${escapeHtml(s.name)}</strong> went up from ${escapeHtml(formatBankAmount(s.priceChange.from, s.currency))} to ${escapeHtml(formatBankAmount(s.priceChange.to, s.currency))} · ${fmtCurrency(convertToUSD((s.priceChange.to - s.priceChange.from) * s.cycle.perYear, s.currency), 'USD')} more per year.</li>`),
     ...(upcoming.length ? [`<li>Coming up in the next 7 days: ${upcoming.map((s) => `<strong>${escapeHtml(s.name)}</strong> ${escapeHtml(formatBankAmount(s.amount, s.currency))} ${relativeDaysLabel(s.nextDate)}`).join(', ')}.</li>`] : [])
   ];
 
@@ -4492,7 +4525,7 @@ function renderLiveExpenseEntryCard(e) {
         ${categorySwatchHtml(cat)}
         <div class="expense-entry-main">
           <h3>${escapeHtml(e.description || label)}</h3>
-          <div class="meta">${escapeHtml(e.accountLabel)}${e.bankName && e.bankName !== e.accountLabel ? ` &middot; ${escapeHtml(e.bankName)}` : ''} &middot; ${dateLabel}${e.pending ? ' &middot; <span title="A card reservation — replaced by the final charge when it arrives">reserved</span>' : ''}</div>
+          <div class="meta">${escapeHtml(e.accountLabel)}${e.bankName && e.bankName !== e.accountLabel ? ` &middot; ${escapeHtml(e.bankName)}` : ''} &middot; ${dateLabel}${e.pending ? ' &middot; <span title="A card reservation, replaced by the final charge when it arrives">reserved</span>' : ''}</div>
           <div class="live-expense-category-row">
             <button type="button" class="category-chip" data-entry-id="${escapeHtml(e.id)}" aria-haspopup="listbox" aria-expanded="false" title="Change category${e.autoSource ? ` (${autoTitle.toLowerCase()})` : ''}">
               ${categorySwatchHtml(cat)}
@@ -4647,7 +4680,7 @@ function renderLiveHiddenList() {
   const rows = entries.map((e) => `
     <li class="live-hidden-row">
       <span class="live-hidden-main">
-        <span class="live-hidden-desc">${escapeHtml(e.description || '—')}</span>
+        <span class="live-hidden-desc">${escapeHtml(e.description || '-')}</span>
         <span class="meta">${escapeHtml(e.date)} · ${escapeHtml(e.accountLabel)}</span>
       </span>
       <span class="${e.type === 'earning' ? 'gain' : ''}">${e.type === 'earning' ? '+' : ''}${formatEnteredCurrency(e.amount, e.amountOriginal, e.amountCurrency)}</span>
@@ -4697,7 +4730,7 @@ function renderLiveExpensePanel() {
   }));
   liveExpenseAccountsEl.innerHTML = accountsHtml.length
     ? `<h3 class="live-expense-accounts-heading">Included accounts</h3><ul class="positions-list live-expense-accounts">${accountsHtml.join('')}</ul>`
-    : '<p class="avanza-note">No bank accounts connected yet — connect one and its transactions appear here.</p>';
+    : '<p class="avanza-note">No bank accounts connected yet. Connect one and its transactions appear here.</p>';
   renderLiveHiddenList();
 }
 
@@ -4800,7 +4833,7 @@ accountsList.addEventListener('click', (event) => {
     // silently shrinking the stored balance. Bail out instead of saving a
     // wrong number.
     if (displayCurrency !== 'USD' && exchangeRates[displayCurrency] == null) {
-      alert('Exchange rates are still loading — try saving again in a moment.');
+      alert('Exchange rates are still loading. Try saving again in a moment.');
       return;
     }
 
@@ -4924,9 +4957,9 @@ accountsList.addEventListener('click', (event) => {
       // guessing at a reason (e.g. it's not always "too old" — could be a
       // rate limit, an unlisted coin, or no data recorded for that date).
       if (firstReceivedDate && !coinId && !isDateOlderThanOneYear(firstReceivedDate)) {
-        alert("Saved — but Unrealized P&L stays N/A for a recent purchase date without a linked asset (there's no automatic price to compare against). Paste a link in \"Link to Asset\", or use a purchase date over a year old to enter the price by hand instead.");
+        alert("Saved, but Unrealized P&L stays N/A for a recent purchase date without a linked asset (there's no automatic price to compare against). Paste a link in \"Link to Asset\", or use a purchase date over a year old to enter the price by hand instead.");
       } else if (needsManualPurchasePrice) {
-        alert("Saved — but Unrealized P&L stays N/A until you enter a price per coin for that purchase date.");
+        alert("Saved, but Unrealized P&L stays N/A until you enter a price per coin for that purchase date.");
       } else if (historyLookupError) {
         alert(`Saved, but couldn't get a historical price for that date: ${historyLookupError} P&L stays N/A until this is resolved.`);
       }
@@ -5006,7 +5039,7 @@ accountsList.addEventListener('click', (event) => {
       refreshCryptoPortfolioCard();
 
       if (needsManualPurchasePrice) {
-        alert("Saved — but Unrealized P&L stays N/A until you enter a price per coin for that purchase date.");
+        alert("Saved, but Unrealized P&L stays N/A until you enter a price per coin for that purchase date.");
       } else if (historyLookupError) {
         alert(`Saved, but couldn't get a historical price for that date: ${historyLookupError} P&L stays N/A until this is resolved.`);
       }
@@ -5020,7 +5053,7 @@ accountsList.addEventListener('click', (event) => {
     const plural = ids.length > 1;
     const confirmed = confirm(
       `Permanently delete ${plural ? 'these manually-added assets' : 'this manually-added asset'}? ` +
-      `This removes ${plural ? 'them' : 'it'} from your account for good — unlike hiding, you'd have to add ${plural ? 'them' : 'it'} again manually to get ${plural ? 'them' : 'it'} back.`
+      `This removes ${plural ? 'them' : 'it'} from your account for good. Unlike hiding, you'd have to add ${plural ? 'them' : 'it'} again manually to get ${plural ? 'them' : 'it'} back.`
     );
     if (confirmed) {
       manualCryptoPositions = manualCryptoPositions.filter((m) => !ids.includes(m.id));
@@ -5718,7 +5751,7 @@ function renderBudgetResults(goal) {
 
   if (plan.error) {
     budgetPrimaryLabelEl.textContent = t('budget.requiredRate');
-    budgetPrimaryValueEl.textContent = '—';
+    budgetPrimaryValueEl.textContent = '-';
     budgetStatusValueEl.textContent = t(`budget.error.${plan.error}`);
     budgetStatusValueEl.className = 'stat-value budget-status-warn';
     budgetStatusDetailEl.textContent = '';
@@ -7256,8 +7289,8 @@ function renderPositionRows(positions, { mainLabel, mainValue, fields, getId, ge
             </div>
             <p class="avanza-note" style="margin-top:8px">
               ${pos.coinId
-                ? 'Price, P&amp;L, and Change come from CoinGecko automatically for a date within the last year — leave the link blank to keep the current source, or paste a new one to replace it.'
-                : 'No CoinGecko link on file — paste one to price this position automatically for a date within the last year, or leave it blank and enter a price per coin by hand.'}
+                ? 'Price, P&amp;L, and Change come from CoinGecko automatically for a date within the last year. Leave the link blank to keep the current source, or paste a new one to replace it.'
+                : 'No CoinGecko link on file. Paste one to price this position automatically for a date within the last year, or leave it blank and enter a price per coin by hand.'}
               A purchase over a year ago is outside CoinGecko’s free-tier history lookup, so its price per coin is entered above instead.
             </p>
           </div>
@@ -7322,8 +7355,8 @@ function renderPositionRows(positions, { mainLabel, mainValue, fields, getId, ge
             </div>
             <p class="avanza-note" style="margin-top:8px">
               ${hasCoinId
-                ? 'Price, P&amp;L, and Change come from CoinGecko automatically — leave the link blank to keep the current source, or paste a new one to replace it.'
-                : 'No CoinGecko link on file — paste one to start pricing this position automatically, or leave it blank to keep the last known value.'}
+                ? 'Price, P&amp;L, and Change come from CoinGecko automatically. Leave the link blank to keep the current source, or paste a new one to replace it.'
+                : 'No CoinGecko link on file. Paste one to start pricing this position automatically, or leave it blank to keep the last known value.'}
               ${showPurchasePriceField ? ' A purchase over a year ago is outside CoinGecko’s free-tier history lookup, so its price per coin is entered above instead.' : ''}
             </p>
           </div>
@@ -7875,7 +7908,7 @@ function buildCryptoPortfolioCardSpec() {
     : '';
 
   const unhideHtml = hiddenCount
-    ? `<p class="avanza-note" style="margin-top:10px">${tPositionsHidden(hiddenCount)} — <button class="link-btn" data-action="unhide-crypto">${t('card.showAll')}</button></p>`
+    ? `<p class="avanza-note" style="margin-top:10px">${tPositionsHidden(hiddenCount)} · <button class="link-btn" data-action="unhide-crypto">${t('card.showAll')}</button></p>`
     : '';
 
   const detailHtml = `
@@ -8757,7 +8790,7 @@ async function ensureOpenbankBanksLoaded({ quiet = false } = {}) {
   } catch (err) {
     openbankBanksLoadedFor = null;
     openbankBankSelect.innerHTML = '<option value="">Could not load banks</option>';
-    setOpenbankStatus(err.name === 'TimeoutError' ? 'Loading banks timed out — try again.' : err.message);
+    setOpenbankStatus(err.name === 'TimeoutError' ? 'Loading banks timed out. Try again.' : err.message);
   }
   refreshCustomSelect(openbankBankSelect);
 }
@@ -9216,7 +9249,7 @@ function visibleBankAccounts(conn) {
   return conn.accounts.filter((account) => !isEmptyBankAccount(account));
 }
 
-const OPENBANK_ACCESS_NOTE = 'Read-only access via Enable Banking, closed right after each update — nothing that can read your bank is kept. Updating again asks you to approve with your bank.';
+const OPENBANK_ACCESS_NOTE = 'Read-only access via Enable Banking, closed right after each update. Nothing that can read your bank is kept. Updating again asks you to approve with your bank.';
 
 function bankCardId(conn, account) {
   return `eb-${conn.id}-${account.key}`;
@@ -9378,7 +9411,7 @@ function buildBankAccountCardSpec(conn, account) {
         ${txs.map((t) => `
           <li>
             <span class="openbank-tx-date">${escapeHtml(t.date)}</span>
-            <span class="openbank-tx-desc">${escapeHtml(t.description || '—')}${t.pending ? ' <em>(pending)</em>' : ''}</span>
+            <span class="openbank-tx-desc">${escapeHtml(t.description || '-')}${t.pending ? ' <em>(pending)</em>' : ''}</span>
             <span class="${t.amount < 0 ? 'loss' : 'gain'}">${escapeHtml(formatBankAmount(t.amount, t.currency || account.currency))}</span>
           </li>
         `).join('')}
@@ -9400,7 +9433,7 @@ function buildBankAccountCardSpec(conn, account) {
     // line so it's still clear which account this is.
     meta: escapeHtml([account.customName ? account.name : null, conn.bankName, account.maskedNumber].filter(Boolean).join(' · ')),
     renameId: bankCardId(conn, account),
-    headlineValue: balance ? fmtCurrency(balance.amount, balance.currency) : '—',
+    headlineValue: balance ? fmtCurrency(balance.amount, balance.currency) : '-',
     detailHtml: notes + partsHtml + txHtml,
     footerNote: conn.updatedAt
       ? `Enable Banking · ${t('common.lastUpdated').toLowerCase()} ${formatLastUpdated(conn.updatedAt)}${bankConnectionIsOpen(conn) ? '' : ' · access closed'}`
@@ -9413,7 +9446,7 @@ function buildBankAccountCardSpec(conn, account) {
     removeKind: 'live',
     reconnectAction: `eb-update:${conn.id}`,
     reconnectLabel: 'Update',
-    reconnectTitle: 'Approve with your bank to fetch the latest balance and transactions — access is closed again right after'
+    reconnectTitle: 'Approve with your bank to fetch the latest balance and transactions. Access is closed again right after'
   };
 }
 
@@ -9421,12 +9454,12 @@ function renderBankConnectionList() {
   openbankConnectionsEl.style.display = bankConnections.length ? '' : 'none';
   openbankConnectionList.innerHTML = bankConnections.map((conn) => {
     const statusText = !conn.accounts.length
-      ? '<span class="loss">No accounts shared — update and select an account at the bank</span>'
+      ? '<span class="loss">No accounts shared. Update and select an account at the bank</span>'
       : [
           bankConnectionIsOpen(conn) ? 'Access open (closes after the next fetch)' : 'Access closed',
           conn.updatedAt ? `updated ${escapeHtml(formatLastUpdated(conn.updatedAt))}` : ''
         ].filter(Boolean).join(' · ') +
-        (conn.closePending ? '<br><span class="loss">Couldn\'t close access yet — will retry next time you unlock</span>' : '') +
+        (conn.closePending ? '<br><span class="loss">Couldn\'t close access yet, will retry next time you unlock</span>' : '') +
         (conn.lastError ? `<br><span class="loss">Last update failed: ${escapeHtml(conn.lastError)}</span>` : '');
     return `
       <li class="openbank-connection">
@@ -9938,43 +9971,6 @@ createForm.addEventListener('submit', (event) => {
   });
 });
 
-// Alternative to Sign up on a device with no vault yet — restores a whole
-// vault's raw (still-encrypted) records from a file exported via Settings'
-// "Download encrypted backup" on another device (see Vault.importBackup).
-// Only offered here, next to Sign up, since it's specifically the
-// first-run/no-vault path — an existing vault refuses to be overwritten
-// this way (see importBackup's own guard).
-const restoreBackupBtn  = document.getElementById('restore-backup-btn');
-const restoreBackupFile = document.getElementById('restore-backup-file');
-
-restoreBackupBtn.addEventListener('click', () => restoreBackupFile.click());
-
-restoreBackupFile.addEventListener('change', () => {
-  const file = restoreBackupFile.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    withLoading(async () => {
-      try {
-        const backup = JSON.parse(reader.result);
-        await Vault.importBackup(backup);
-        authError.textContent = '';
-        // Re-checks hasExistingVault() the same way boot does, so the gate
-        // now shows Log in instead of Sign up — the restored vault unlocks
-        // with whatever passphrase was set on the original device.
-        setGateView('unlock');
-      } catch (err) {
-        authError.textContent = err.message || 'Failed to restore that backup file.';
-      }
-    });
-  };
-  reader.onerror = () => {
-    authError.textContent = 'Failed to read that file.';
-  };
-  reader.readAsText(file);
-  restoreBackupFile.value = '';
-});
-
 // Lock = finish pending vault writes, forget the key, then reload the page,
 // so no decrypted data is left in memory or in the page itself. The reload
 // drops any query string (e.g. a bank's return parameters).
@@ -10063,7 +10059,7 @@ function getNewsAssetOptions() {
       map.set(key, {
         key,
         symbol: item.assetSymbol,
-        label: item.assetName ? `${item.assetSymbol} — ${item.assetName}` : item.assetSymbol,
+        label: item.assetName ? `${item.assetSymbol} · ${item.assetName}` : item.assetSymbol,
         rank: rank(item.assetType, item.assetSymbol, item.assetName)
       });
     }

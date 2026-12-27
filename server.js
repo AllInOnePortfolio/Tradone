@@ -22,6 +22,8 @@ const app = express();
 // global bucket shared by all visitors (and express-rate-limit warns about
 // the unexpected X-Forwarded-For header). 1 = trust exactly one hop.
 app.set('trust proxy', 1);
+// Don't announce the server software in every response.
+app.disable('x-powered-by');
 
 // Logs only method + route + status code — never request/response bodies,
 // upstream payloads, or any part of a credential/session.
@@ -85,7 +87,7 @@ const limiter = (windowMs, limit) => rateLimit({
   legacyHeaders: false,
   handler: (req, res, _next, options) => {
     logStatus(req, options.statusCode);
-    res.status(options.statusCode).json({ error: 'Too many requests — please wait a bit and try again.' });
+    res.status(options.statusCode).json({ error: 'Too many requests. Please wait a bit and try again.' });
   }
 });
 const authLoginLimiter   = limiter(15 * 60_000, 10);  // POST /api/auth
@@ -215,7 +217,7 @@ app.post('/api/auth/bankid/poll', bankidPollLimiter, async (req, res) => {
   const flow = flowId && bankidFlows.get(flowId);
   if (!flow) {
     logStatus(req, 400);
-    return res.status(400).json({ error: 'No BankID login in progress — scan again from the start.' });
+    return res.status(400).json({ error: 'No BankID login in progress. Scan again from the start.' });
   }
   const bankidTransCookie = flow.cookie;
 
@@ -516,7 +518,7 @@ function sendEbError(req, res, err) {
     body = { error: 'The relay\'s Enable Banking credentials were rejected (check EB_APP_ID and the private key).' };
   } else if (err instanceof EbError && (EB_DEAD_SESSION_CODES.has(err.code) || status === 401 || status === 403)) {
     status = 401;
-    body = { error: 'This bank connection has expired or was revoked — reconnect it.', sessionExpired: true };
+    body = { error: 'This bank connection has expired or was revoked. Reconnect it.', sessionExpired: true };
   } else {
     if (!(err instanceof EbError) || status < 400) status = 502;
     body = { error: err.message || 'Enable Banking request failed.' };
@@ -765,7 +767,7 @@ async function avanzaRequest(method, path, body, session) {
   const contentType = res.headers.get('content-type') || '';
   if (!res.ok || !contentType.includes('application/json')) {
     console.error(`avanza ${method} ${path} -> ${res.status}`);
-    throw new Error(`Avanza returned an unexpected response for ${path} (status ${res.status}) — the endpoint may have changed again.`);
+    throw new Error(`Avanza returned an unexpected response for ${path} (status ${res.status}), the endpoint may have changed again.`);
   }
   return res.json();
 }
@@ -927,7 +929,7 @@ app.post('/api/ai/clean-names', limiter(60 * 60_000, 30), async (req, res) => {
   } catch (err) {
     const status = err instanceof Anthropic.RateLimitError ? 429 : 502;
     logStatus(req, status);
-    res.status(status).json({ error: status === 429 ? 'Too many requests — try again later.' : 'Name cleanup is unavailable right now.' });
+    res.status(status).json({ error: status === 429 ? 'Too many requests. Try again later.' : 'Name cleanup is unavailable right now.' });
   }
 });
 
@@ -1190,7 +1192,7 @@ function parseCoinGeckoId(rawUrl) {
 app.get('/api/manual-price', marketDataLimiter, async (req, res) => {
   const coinId = parseCoinGeckoId(req.query.url || '');
   if (!coinId) {
-    return res.status(400).json({ error: "Couldn't find a coin in that link — use a CoinGecko coin page URL, e.g. coingecko.com/en/coins/bitcoin." });
+    return res.status(400).json({ error: "Couldn't find a coin in that link. Use a CoinGecko coin page URL, e.g. coingecko.com/en/coins/bitcoin." });
   }
 
   try {
@@ -3045,6 +3047,21 @@ app.get('/api/news/stocks-general', async (req, res) => {
 // import-from-existing-Tradone flow (see app.js) needs both servers
 // running at once against this same machine during a migration, so they
 // can't share a port.
+// Unknown addresses (/admin, /.env, ...) get a plain 404, and any error that
+// reaches Express (e.g. a request with broken JSON) gets a short message —
+// never Express's default page, which shows the error's stack trace with
+// file paths on the server.
+app.use((req, res) => {
+  logStatus(req, 404);
+  res.status(404).json({ error: 'Not found.' });
+});
+app.use((err, req, res, next) => {
+  const status = Number.isInteger(err?.status) && err.status >= 400 && err.status < 500 ? err.status : 500;
+  logStatus(req, status);
+  if (res.headersSent) return next(err);
+  res.status(status).json({ error: status === 500 ? 'Something went wrong.' : 'Bad request.' });
+});
+
 const PORT = process.env.PORT || 3002;
 const HOST = process.env.HOST || '0.0.0.0';
 app.listen(PORT, HOST, () => {

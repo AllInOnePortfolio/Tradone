@@ -61,8 +61,6 @@
               <input id="create-passphrase-confirm" type="password" autocomplete="new-password" minlength="8" required />
             </label>
             <button type="submit" class="avanza-btn">Sign up</button>
-            <button type="button" id="restore-backup-btn" class="link-btn" style="margin-top:10px">Restore from a backup file instead</button>
-            <input type="file" id="restore-backup-file" accept=".json,application/json" style="display:none" />
           </form>
 
           <p id="auth-error" class="auth-error"></p>
@@ -75,7 +73,7 @@
         <div class="auth-hero-side-right">
           <div class="auth-hero-tagline">
             <strong>No more spreadsheets for your finances.</strong>
-            <span>Track crypto, broker, and everyday spending in one place instead.</span>
+            <span>Track bank, broker, crypto and everyday spending in one place instead.</span>
           </div>
         </div>
 
@@ -125,8 +123,8 @@
                 <path d="M3 4h2l2.4 12.2a2 2 0 0 0 2 1.8h7.2a2 2 0 0 0 2-1.6L20 8H6" stroke="#34d399" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
               <div>
-                <strong>Everyday expenses too</strong>
-                <span>Connect your bank and see where your money goes, with automatic categories and subscription detection. Or log spending by hand.</span>
+                <strong>Spending and budget</strong>
+                <span>Connect your bank and see where your money goes, with automatic categories, subscription detection and savings goals.</span>
               </div>
             </div>
             <div class="auth-feature">
@@ -152,8 +150,7 @@
               <ul>
                 <li><span class="auth-compare-icon auth-compare-icon-no" aria-hidden="true">&times;</span><span>Your data lives on their servers</span></li>
                 <li><span class="auth-compare-icon auth-compare-icon-no" aria-hidden="true">&times;</span><span>Sign up with an email, sometimes ID verification</span></li>
-                <li><span class="auth-compare-icon auth-compare-icon-no" aria-hidden="true">&times;</span><span>Subscriptions and feature paywalls are common</span></li>
-                <li><span class="auth-compare-icon auth-compare-icon-no" aria-hidden="true">&times;</span><span>They can see, and sometimes sell, your financial data</span></li>
+                <li><span class="auth-compare-icon auth-compare-icon-no" aria-hidden="true">&times;</span><span>They keep a copy of your financial data</span></li>
                 <li><span class="auth-compare-icon auth-compare-icon-no" aria-hidden="true">&times;</span><span>Exporting your own data is often limited</span></li>
               </ul>
             </div>
@@ -162,9 +159,8 @@
               <ul>
                 <li><span class="auth-compare-icon auth-compare-icon-yes" aria-hidden="true">&check;</span><span>Your data is stored encrypted on this device only</span></li>
                 <li><span class="auth-compare-icon auth-compare-icon-yes" aria-hidden="true">&check;</span><span>No email, no account, just a passphrase only you know</span></li>
-                <li><span class="auth-compare-icon auth-compare-icon-yes" aria-hidden="true">&check;</span><span>Completely free, no feature paywalls</span></li>
                 <li><span class="auth-compare-icon auth-compare-icon-yes" aria-hidden="true">&check;</span><span>Updates pass through our server without being saved there</span></li>
-                <li><span class="auth-compare-icon auth-compare-icon-yes" aria-hidden="true">&check;</span><span>Full encrypted backup/restore. It's genuinely yours</span></li>
+                <li><span class="auth-compare-icon auth-compare-icon-yes" aria-hidden="true">&check;</span><span>Save your expenses to a file anytime. It's your data</span></li>
               </ul>
             </div>
           </div>
@@ -197,7 +193,7 @@
             <span class="logo-text">Tradone</span>
           </div>
           <p class="eyebrow" data-i18n="hero.eyebrow">Portfolio dashboard</p>
-          <h1 data-i18n="hero.title">Monitor your crypto and broker positions in one place.</h1>
+          <h1 data-i18n="hero.title">See your bank, broker and crypto in one place.</h1>
           <p class="hero-copy" data-i18n="hero.copy">
             Add wallet addresses, brokerage accounts, and track your current balance at a glance.
           </p>
@@ -267,7 +263,7 @@
       <main class="content-grid">
         <aside class="panel form-panel">
           <h2 data-i18n="addAccount.heading">Add account</h2>
-          <p class="avanza-note" data-i18n="addAccount.note">Choose a type to connect it live — positions merge straight into your accounts below.</p>
+          <p class="avanza-note" data-i18n="addAccount.note">Choose a type to connect it live. Positions merge straight into your accounts below.</p>
           <div class="account-form">
             <label>
               <span data-i18n="addAccount.typeLabel">Account type</span>
@@ -283,7 +279,7 @@
 
           <!-- Crypto: chain auto-detected from address format, or enter the position by hand -->
           <div id="crypto-subsection" class="avanza-section">
-            <p class="avanza-note" data-i18n="crypto.note">Paste any wallet address — Ethereum, BNB Smart Chain, Optimism, Solana, NEAR, XRP, Litecoin, Stellar, or TON — the chain is detected automatically and merged into your Crypto Portfolio card. A 0x&hellip; address is checked against Ethereum, BNB Smart Chain, and Optimism together, since the same address can hold funds on all three.</p>
+            <p class="avanza-note" data-i18n="crypto.note">Paste any wallet address (Ethereum, BNB Smart Chain, Optimism, Solana, NEAR, XRP, Litecoin, Stellar, or TON). The chain is detected automatically and merged into your Crypto Portfolio card. A 0x&hellip; address is checked against Ethereum, BNB Smart Chain, and Optimism together, since the same address can hold funds on all three.</p>
             <form id="wallet-form" class="account-form">
               <label>
                 <span data-i18n="crypto.walletAddressLabel">Wallet address</span>
@@ -310,7 +306,7 @@
                 <span data-i18n="crypto.coingeckoLabel">CoinGecko link (optional)</span>
                 <input id="manual-coingecko-url" type="url" placeholder="https://www.coingecko.com/en/coins/bitcoin" spellcheck="false" />
               </label>
-              <p class="avanza-note" style="margin:0" data-i18n="crypto.coingeckoNote">If given, the current value is looked up automatically from that coin's live price — leave the value below blank.</p>
+              <p class="avanza-note" style="margin:0" data-i18n="crypto.coingeckoNote">If given, the current value is looked up automatically from that coin's live price. Leave the value below blank.</p>
               <label>
                 <span id="manual-balance-label" data-i18n="crypto.currentValueLabel">Current value (USD)</span>
                 <input id="crypto-manual-balance" type="number" step="any" placeholder="2500" />
@@ -320,7 +316,7 @@
 
             <button type="button" id="crypto-sale-toggle-btn" class="link-btn" style="margin-top:10px" data-i18n="crypto.logSaleToggle">Log a sale</button>
             <form id="crypto-sale-form" class="account-form" style="display:none">
-              <p class="avanza-note" style="margin:0" data-i18n="crypto.logSaleNote">Wallet activity can't reliably tell a sale apart from a transfer to your own wallet, a swap, or a staking deposit — so sales are logged by hand here instead of detected automatically.</p>
+              <p class="avanza-note" style="margin:0" data-i18n="crypto.logSaleNote">Wallet activity can't reliably tell a sale apart from a transfer to your own wallet, a swap, or a staking deposit, so sales are logged by hand here instead of detected automatically.</p>
               <label>
                 <span data-i18n="crypto.coinSymbolLabel">Coin symbol</span>
                 <input id="crypto-sale-symbol" type="text" placeholder="BTC" spellcheck="false" required />
@@ -427,7 +423,7 @@
                only a Business account's own API app can read a balance at all. -->
           <div id="paypal-subsection" style="display:none">
             <div id="paypal-login" class="avanza-section">
-              <p class="avanza-note" data-i18n-html="paypal.note">Requires a PayPal <strong>Business</strong> account with a REST API app — create one at developer.paypal.com and paste its Client ID and Secret below. Personal PayPal accounts have no API for reading a balance.</p>
+              <p class="avanza-note" data-i18n-html="paypal.note">Requires a PayPal <strong>Business</strong> account with a REST API app. Create one at developer.paypal.com and paste its Client ID and Secret below. Personal PayPal accounts have no API for reading a balance.</p>
               <form id="paypal-form" class="account-form">
                 <label>
                   <span data-i18n="paypal.clientIdLabel">Client ID</span>
@@ -471,7 +467,7 @@
                this device's encrypted vault (bankConnections), never on the
                relay. -->
           <div id="openbank-subsection" class="avanza-section" style="display:none">
-            <p class="avanza-note">Read-only access via Enable Banking. It is closed right after every update, so nothing that can read your bank is kept anywhere — updating again asks you to approve with your bank.</p>
+            <p class="avanza-note">Read-only access via Enable Banking. It is closed right after every update, so nothing that can read your bank is kept anywhere. Updating again asks you to approve with your bank.</p>
             <form id="openbank-form" class="account-form">
               <label>
                 <span>Country</span>
@@ -510,7 +506,7 @@
                 <span><span data-i18n="common.balance">Balance</span> (<span id="flat-balance-currency">USD</span>)</span>
                 <input id="flat-balance" type="number" step="any" placeholder="2500" required />
               </label>
-              <p class="avanza-note" id="flat-currency-note">Values are entered in USD — the portfolio's current display currency. Change it with the currency switcher above the total.</p>
+              <p class="avanza-note" id="flat-currency-note">Values are entered in USD, the portfolio's current display currency. Change it with the currency switcher above the total.</p>
               <label id="flat-annual-return-wrap" style="display:none">
                 <span data-i18n="flat.annualReturnLabel">Expected annual return (%)</span>
                 <input id="flat-annual-return" type="number" step="any" placeholder="7" required />
@@ -543,7 +539,7 @@
             </div>
           </div>
           <div id="news-list" class="news-list">
-            <p class="empty-state" id="news-empty-state" data-i18n="news.empty">No news yet — add a wallet, broker account, or coin to see headlines here.</p>
+            <p class="empty-state" id="news-empty-state" data-i18n="news.empty">No news yet. Add a wallet, broker account, or coin to see headlines here.</p>
           </div>
         </aside>
       </main>
@@ -557,19 +553,19 @@
           <div class="expense-side-column">
           <aside class="panel form-panel" id="live-expense-panel">
             <h2>Live expenses</h2>
-            <p class="avanza-note">Every transaction from your connected bank accounts shows up here automatically — money out as an expense, money in as an earning. Pick a category on an entry and Tradone applies it to every similar transaction — same description, same person or company, or same shop — past and future. Your latest pick wins.</p>
+            <p class="avanza-note">Every transaction from your connected bank accounts shows up here automatically: money out as an expense, money in as an earning. Pick a category on an entry and Tradone applies it to every similar transaction, same description, same person or company, or same shop, past and future. Your latest pick wins.</p>
             <div id="live-expense-accounts"></div>
             <div class="live-expense-actions">
               <button type="button" id="live-expense-refresh-btn" class="avanza-btn">Update from banks</button>
               <button type="button" id="live-expense-connect-btn" class="avanza-btn avanza-btn-secondary">Connect a bank</button>
             </div>
             <div id="live-expense-hidden"></div>
-            <p class="avanza-note">Read-only access via Enable Banking. It is closed right after every update, so nothing that can read your bank is kept anywhere — updating again asks you to approve with your bank.</p>
+            <p class="avanza-note">Read-only access via Enable Banking. It is closed right after every update, so nothing that can read your bank is kept anywhere. Updating again asks you to approve with your bank.</p>
           </aside>
 
           <aside class="panel form-panel" id="expense-form-panel">
             <h2 data-i18n="expenses.addHeading">Add expense</h2>
-            <p class="avanza-note" data-i18n="expenses.addNote">Log a purchase — it's grouped into the category breakdown for whatever period you're looking at below.</p>
+            <p class="avanza-note" data-i18n="expenses.addNote">Log a purchase. It's grouped into the category breakdown for whatever period you're looking at below.</p>
             <form id="expense-form" class="account-form">
               <label>
                 <span data-i18n="expenses.typeLabel">Type</span>
@@ -683,7 +679,7 @@
               </div>
               <div class="stat-card">
                 <div class="stat-label" data-i18n="expenses.topCategory">Top category</div>
-                <div class="stat-value" id="expense-top-category">&mdash;</div>
+                <div class="stat-value" id="expense-top-category">-</div>
               </div>
             </div>
 
@@ -735,7 +731,7 @@
         <div class="content-grid">
           <aside class="panel form-panel">
             <h2 data-i18n="budget.goalHeading">Savings goal</h2>
-            <p class="avanza-note" data-i18n="budget.goalNote">Set a target and let Tradone work out the other half — how much to save, or by when.</p>
+            <p class="avanza-note" data-i18n="budget.goalNote">Set a target and let Tradone work out the other half: how much to save, or by when.</p>
             <div id="budget-goal-tabs" class="budget-goal-tabs"></div>
             <form id="budget-form" class="account-form">
               <label>
@@ -783,7 +779,7 @@
               <label>
                 <span data-i18n="budget.dataSourceLabel">Where should the available savings come from?</span>
                 <div class="budget-toggle" id="budget-source-toggle" role="group" aria-label="Data source">
-                  <button type="button" class="budget-toggle-btn active" data-source="tracked" data-i18n="budget.sourceTracked">My tracked expenses</button>
+                  <button type="button" class="budget-toggle-btn active" data-source="tracked" data-i18n="budget.sourceTracked">My transactions</button>
                   <button type="button" class="budget-toggle-btn" data-source="manual" data-i18n="budget.sourceManual">Enter manually</button>
                 </div>
               </label>
@@ -802,7 +798,7 @@
                   <span><span data-i18n="budget.manualIncomeLabel">Weekly income</span> (<span id="budget-income-currency">USD</span>)</span>
                   <input id="budget-manual-income" type="number" step="any" min="0" placeholder="800" />
                 </label>
-                <p class="avanza-note" data-i18n="budget.manualCategoriesNote">Weekly spend per category — leave any at 0 if it doesn't apply.</p>
+                <p class="avanza-note" data-i18n="budget.manualCategoriesNote">Weekly spend per category. Leave any at 0 if it doesn't apply.</p>
                 <div id="budget-category-inputs" class="budget-category-inputs"></div>
               </div>
 
@@ -829,7 +825,7 @@
                 </div>
                 <div class="stat-card">
                   <div class="stat-label" data-i18n="budget.statusLabel">Status</div>
-                  <div class="stat-value" id="budget-status-value">&mdash;</div>
+                  <div class="stat-value" id="budget-status-value">-</div>
                 </div>
               </div>
               <p id="budget-status-detail" class="avanza-note"></p>
@@ -856,19 +852,19 @@
             <label>
               <span data-i18n="settings.decimalPlacesLabel">Decimal places</span>
               <select id="settings-decimals">
-                <option value="0" data-i18n="settings.decimalOption0">0 &mdash; e.g. $1,234</option>
-                <option value="1" data-i18n="settings.decimalOption1">1 &mdash; e.g. $1,234.5</option>
-                <option value="2" data-i18n="settings.decimalOption2">2 &mdash; e.g. $1,234.56</option>
-                <option value="3" data-i18n="settings.decimalOption3">3 &mdash; e.g. $1,234.567</option>
-                <option value="4" data-i18n="settings.decimalOption4">4 &mdash; e.g. $1,234.5678</option>
+                <option value="0" data-i18n="settings.decimalOption0">0 (e.g. $1,234)</option>
+                <option value="1" data-i18n="settings.decimalOption1">1 (e.g. $1,234.5)</option>
+                <option value="2" data-i18n="settings.decimalOption2">2 (e.g. $1,234.56)</option>
+                <option value="3" data-i18n="settings.decimalOption3">3 (e.g. $1,234.567)</option>
+                <option value="4" data-i18n="settings.decimalOption4">4 (e.g. $1,234.5678)</option>
               </select>
             </label>
             <label>
               <span data-i18n="settings.separatorLabel">Decimal separator</span>
               <select id="settings-decimal-separator">
-                <option value="period" data-i18n="settings.separatorPeriod">Period &mdash; 1,234.56</option>
-                <option value="comma" data-i18n="settings.separatorComma">Comma &mdash; 1.234,56</option>
-                <option value="space" data-i18n="settings.separatorSpace">Space &mdash; 1 234.56</option>
+                <option value="period" data-i18n="settings.separatorPeriod">Period (1,234.56)</option>
+                <option value="comma" data-i18n="settings.separatorComma">Comma (1.234,56)</option>
+                <option value="space" data-i18n="settings.separatorSpace">Space (1 234.56)</option>
               </select>
             </label>
             <label>
@@ -882,8 +878,8 @@
             <label>
               <span data-i18n="settings.stakedLabel">Staked crypto positions</span>
               <select id="settings-staked-display">
-                <option value="merged" data-i18n="settings.stakedMerged">Merge with liquid balance &mdash; one combined row per coin</option>
-                <option value="separate" data-i18n="settings.stakedSeparate">Show separately &mdash; staked and liquid as their own rows</option>
+                <option value="merged" data-i18n="settings.stakedMerged">Merge with liquid balance: one combined row per coin</option>
+                <option value="separate" data-i18n="settings.stakedSeparate">Show separately: staked and liquid as their own rows</option>
               </select>
             </label>
             <label>
@@ -897,25 +893,31 @@
 
           <div class="expense-io-section">
             <h2 data-i18n="settings.categoryImportanceHeading">Category importance</h2>
-            <p class="avanza-note" data-i18n="settings.categoryImportanceNote">Used by the Budget tab to tell necessary spending from discretionary — 1 is easiest to cut, 5 is essential. Built-in categories are rated for you; rate the ones you added yourself here. A category you haven't rated yet starts in the middle.</p>
+            <p class="avanza-note" data-i18n="settings.categoryImportanceNote">Used by the Budget tab to tell necessary spending from discretionary: 1 is easiest to cut, 5 is essential. Built-in categories are rated for you; rate the ones you added yourself here. A category you haven't rated yet starts in the middle.</p>
             <div id="settings-category-importance-list" class="importance-list"></div>
           </div>
 
           <div class="expense-io-section">
-            <h2 data-i18n="expenses.ioHeading">Backup &amp; import</h2>
-            <p class="avanza-note" data-i18n="expenses.ioNote">Export opens a calendar — pick the first and last day to download, or choose all time. Import brings a CSV in from elsewhere; each imported row can be linked to an account, same as adding one by hand.</p>
+            <h2 data-i18n="expenses.ioHeading">Move your manual expenses</h2>
             <div class="expense-io-actions">
-              <button type="button" id="settings-expense-export-btn" class="avanza-btn avanza-btn-secondary" data-i18n="expenses.exportBtn">Export as CSV</button>
-              <button type="button" id="settings-expense-import-btn" class="avanza-btn avanza-btn-secondary" data-i18n="expenses.importBtn">Import from CSV</button>
+              <div class="expense-io-action">
+                <button type="button" id="settings-expense-export-btn" class="avanza-btn avanza-btn-secondary" data-i18n="expenses.exportBtn">Save to a file</button>
+                <p class="avanza-note" data-i18n="expenses.exportHint">Saves the expenses you added by hand. Pick the days, or all time.</p>
+              </div>
+              <div class="expense-io-action">
+                <button type="button" id="settings-expense-import-btn" class="avanza-btn avanza-btn-secondary" data-i18n="expenses.importBtn">Load from a file</button>
+                <p class="avanza-note" data-i18n="expenses.importHint">Adds the expenses from a saved file. Ones already here are skipped.</p>
+              </div>
               <input type="file" id="settings-expense-import-file" accept=".csv,text/csv" style="display:none" />
             </div>
+            <p class="avanza-note" data-i18n="expenses.ioNote">Bank transactions aren&#39;t included. Connect your bank on the other device and they come back on their own.</p>
             <div id="settings-expense-import-review" class="expense-import-review" style="display:none">
               <p id="settings-expense-import-summary"></p>
               <label>
                 <span data-i18n="expenses.accountLabel">Account (optional)</span>
                 <select id="settings-expense-import-account"></select>
               </label>
-              <p class="avanza-note" data-i18n="expenses.importAccountNote">If you link an account, every imported row adjusts its balance — the same as adding each one by hand.</p>
+              <p class="avanza-note" data-i18n="expenses.importAccountNote">If you pick an account, each of these expenses changes its balance, the same as adding them by hand.</p>
               <div class="expense-import-review-actions">
                 <button type="button" id="settings-expense-import-confirm-btn" class="avanza-btn" data-i18n="expenses.importConfirmBtn">Import</button>
                 <button type="button" id="settings-expense-import-cancel-btn" class="link-btn" data-i18n="common.cancel">Cancel</button>
@@ -924,11 +926,12 @@
           </div>
 
           <div class="expense-io-section">
-            <h2 data-i18n="settings.vaultBackupHeading">Move to another device</h2>
-            <p class="avanza-note" data-i18n="settings.vaultBackupNote">Downloads your whole account — accounts, wallets, expenses, everything — as an encrypted file. It's useless without your passphrase, even to whoever ends up holding the file, so it's safe to move by email, USB, or a cloud drive. On the new device, pick "Restore from a backup file" on the sign-up screen and enter this same passphrase.</p>
+            <h2 data-i18n="expenses.bankExportHeading">Bank transactions for a spreadsheet</h2>
+            <p class="avanza-note" data-i18n="expenses.bankExportNote">Downloads your connected banks&#39; transactions for the days you pick, to open in Excel or Google Sheets.</p>
             <div class="expense-io-actions">
-              <button type="button" id="settings-vault-export-btn" class="avanza-btn avanza-btn-secondary" data-i18n="settings.vaultExportBtn">Download encrypted backup</button>
+              <button type="button" id="settings-bank-export-btn" class="avanza-btn avanza-btn-secondary" data-i18n="expenses.bankExportBtn">Download bank transactions</button>
             </div>
+          </div>
           </div>
         </section>
       </section>

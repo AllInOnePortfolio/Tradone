@@ -8,7 +8,17 @@ const express = require('express');
 const path = require('path');
 
 const app = express();
-app.use(express.static(__dirname));
+// Never hand out hidden folders/files (.git, .env, ...) or key files, even
+// on this local-only server.
+app.use((req, res, next) => {
+  let segments;
+  try { segments = decodeURIComponent(req.path).split('/'); } catch { return res.status(400).end(); }
+  if (segments.some((seg) => seg.startsWith('.')) || /\.(pem|key|env)$/i.test(req.path)) {
+    return res.status(404).end();
+  }
+  next();
+});
+app.use(express.static(__dirname, { dotfiles: 'deny' }));
 const PORT = process.env.PORT || 8080;
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`Dev static server → http://localhost:${PORT}`);

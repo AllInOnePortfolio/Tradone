@@ -4549,4 +4549,43 @@ body {
   min-width: 0;
   align-content: start;
 }
+
+/* Settings: each file button with a one-line explanation under it. */
+.expense-io-action {
+  display: grid;
+  gap: 6px;
+  flex: 1;
+  min-width: 180px;
+  align-content: start;
+}
+
+.expense-io-action .avanza-btn {
+  width: 100%;
+}
+
+.expense-io-action .avanza-note {
+  margin: 0;
+}
+
+/* Small phones (360-420px): the three tabs stay on one line, left of the
+   fixed Settings gear (the 44px padding-right above keeps them clear of it),
+   slightly smaller instead of wrapping. */
+@media (max-width: 420px) {
+  .app-nav {
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+
+  .app-nav-btn {
+    padding: 7px 10px;
+    font-size: 0.84rem;
+    white-space: nowrap;
+  }
+}
+
+/* The note under the Save/Load buttons is about both, so it sits apart
+   from the last button's own explanation. */
+.expense-io-actions + .avanza-note {
+  margin-top: 14px;
+}
 
