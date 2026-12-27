@@ -249,7 +249,7 @@ const TRANSLATIONS = {
     'news.readFull': 'Read full article',
     'news.noSummary': 'No summary available.',
 
-    'expenses.addHeading': 'Add expense',
+    'expenses.addHeading': 'Add manually',
     'expenses.addNote': "Log a purchase — it's grouped into the category breakdown for whatever period you're looking at below.",
     'expenses.typeLabel': 'Type',
     'expenses.typeExpense': 'Expense',
@@ -387,7 +387,8 @@ const TRANSLATIONS = {
     'budget.noGoalsPrompt': 'Set a goal below to see how this compares to what you\'re working toward.',
     'budget.goalComparisonLine': '🎯 That\'s {pct}% of your "{name}" ({target}) goal — based on this month\'s lower-priority spending.',
     'settings.categoryImportanceHeading': 'Category importance',
-    'settings.categoryImportanceNote': 'Used by the Budget tab to tell necessary spending from discretionary — 1 is easiest to cut, 5 is essential. A category you haven\'t rated yet starts in the middle.',
+    'settings.categoryImportanceNote': 'Used by the Budget tab to tell necessary spending from discretionary — 1 is easiest to cut, 5 is essential. Built-in categories are rated for you; rate the ones you added yourself here. A category you haven\'t rated yet starts in the middle.',
+    'settings.categoryImportanceEmpty': 'You haven\'t added any categories of your own yet. Add one from the Category list in the Expenses tab\'s "Add manually" form, then rate it here.',
 
 
     'settings.heading': 'Display settings',
@@ -577,7 +578,7 @@ const TRANSLATIONS = {
     'news.readFull': 'Читать статью полностью',
     'news.noSummary': 'Описание недоступно.',
 
-    'expenses.addHeading': 'Добавить расход',
+    'expenses.addHeading': 'Добавить вручную',
     'expenses.addNote': 'Запишите покупку — она попадёт в разбивку по категориям за выбранный ниже период.',
     'expenses.typeLabel': 'Тип',
     'expenses.typeExpense': 'Расход',
@@ -715,7 +716,8 @@ const TRANSLATIONS = {
     'budget.noGoalsPrompt': 'Задайте цель ниже, чтобы увидеть, как это соотносится с тем, к чему вы идёте.',
     'budget.goalComparisonLine': '🎯 Это {pct}% от вашей цели «{name}» ({target}) — на основе трат этого месяца в категориях низкого приоритета.',
     'settings.categoryImportanceHeading': 'Важность категорий',
-    'settings.categoryImportanceNote': 'Используется на вкладке «Бюджет», чтобы отличать необходимые траты от необязательных — 1 легче всего сократить, 5 — необходимо. Категория, которую вы ещё не оценили, начинается посередине.',
+    'settings.categoryImportanceNote': 'Используется на вкладке «Бюджет», чтобы отличать необходимые траты от необязательных — 1 легче всего сократить, 5 — необходимо. Встроенные категории оценены автоматически; здесь оцените те, что вы добавили сами. Категория, которую вы ещё не оценили, начинается посередине.',
+    'settings.categoryImportanceEmpty': 'Вы ещё не добавили своих категорий. Добавьте категорию в списке «Категория» в форме «Добавить вручную» на вкладке «Расходы», затем оцените её здесь.',
 
 
     'settings.heading': 'Настройки отображения',
@@ -905,7 +907,7 @@ const TRANSLATIONS = {
     'news.readFull': '阅读全文',
     'news.noSummary': '暂无摘要。',
 
-    'expenses.addHeading': '添加支出',
+    'expenses.addHeading': '手动添加',
     'expenses.addNote': '记录一笔消费——它会计入下方所选周期的分类统计中。',
     'expenses.typeLabel': '类型',
     'expenses.typeExpense': '支出',
@@ -1042,7 +1044,8 @@ const TRANSLATIONS = {
     'budget.noGoalsPrompt': '在下方设定目标，查看这与你的目标相比如何。',
     'budget.goalComparisonLine': '🎯 这相当于你的"{name}"（{target}）目标的 {pct}% —— 基于本月低优先级类别的支出。',
     'settings.categoryImportanceHeading': '类别重要性',
-    'settings.categoryImportanceNote': '预算页面用它区分必要支出和非必要支出 —— 1 最容易削减，5 最为必要。尚未设置的类别默认为中等。',
+    'settings.categoryImportanceNote': '预算页面用它区分必要支出和非必要支出 —— 1 最容易削减，5 最为必要。内置类别已自动评分；您自己添加的类别在这里评分。尚未设置的类别默认为中等。',
+    'settings.categoryImportanceEmpty': '您还没有添加自己的类别。请在“支出”页面“手动添加”表单的类别列表中添加，然后在这里评分。',
 
 
     'settings.heading': '显示设置',
@@ -1120,6 +1123,12 @@ function tPositionsHidden(n) {
   if (currentLanguage === 'ru') return `Скрыто позиций: ${n}`;
   if (currentLanguage === 'zh') return `已隐藏 ${n} 个持仓`;
   return `${n} position${n === 1 ? '' : 's'} hidden`;
+}
+
+function tMoreLinkedExpenses(n) {
+  if (currentLanguage === 'ru') return `+ ещё ${n} старше 7 дней — смотреть все на странице «Расходы»`;
+  if (currentLanguage === 'zh') return `另有 ${n} 笔 7 天前的记录 —— 前往支出页面查看全部`;
+  return `+${n} more from before that — view all on the Expenses page`;
 }
 
 function tCoverageLabel(known, total) {
@@ -1590,11 +1599,6 @@ const pageSettings = document.getElementById('page-settings');
 // corner rather than sitting in the pill row), so it gets its own "active"
 // state toggled in lockstep with the in-nav buttons instead of sharing their
 // event-delegation container.
-// Which data set the Expenses page is showing. Only 'live' (built from
-// connected bank accounts' transactions, see liveExpenseEntries) is
-// reachable now: the hand-typed "Expenses" tab was removed. Every
-// Expenses-page renderer reads its entries through activeExpenseEntries().
-let expensesMode = 'live';
 
 function goToPage(page) {
   appNav.querySelectorAll('.app-nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.page === page));
@@ -1605,9 +1609,7 @@ function goToPage(page) {
   pageBudget.style.display = page === 'budget' ? '' : 'none';
   pageSettings.style.display = page === 'settings' ? '' : 'none';
   if (onExpenses) {
-    document.getElementById('expense-form-panel').style.display = expensesMode === 'live' ? 'none' : '';
-    document.getElementById('live-expense-panel').style.display = expensesMode === 'live' ? '' : 'none';
-    if (expensesMode === 'live') renderLiveExpensePanel();
+    renderLiveExpensePanel();
     renderExpenses();
   }
   if (page === 'budget') renderBudget();
@@ -1969,6 +1971,9 @@ const EARNING_CATEGORIES = [
 // to 3 — neutral, neither flagged as cuttable nor counted as essential —
 // rather than silently defaulting to "essential" or "cuttable", either of
 // which would skew the suggestion before the user's ever weighed in.
+// Built-in categories always use these fixed ratings (Settings only lists
+// the user's own categories for rating), so an old rating saved for a
+// built-in one before that change is ignored.
 const DEFAULT_CATEGORY_IMPORTANCE = {
   groceries: 5,
   housing: 5,
@@ -1982,7 +1987,7 @@ const DEFAULT_CATEGORY_IMPORTANCE = {
 };
 
 function getCategoryImportance(value) {
-  return categoryImportance[value] ?? DEFAULT_CATEGORY_IMPORTANCE[value] ?? 3;
+  return DEFAULT_CATEGORY_IMPORTANCE[value] ?? categoryImportance[value] ?? 3;
 }
 
 // Vault-synced (see storage.js's PROFILE_FIELDS), same "no localStorage
@@ -2145,7 +2150,11 @@ function categoryLabel(cat, type = 'expense') {
 const settingsCategoryImportanceListEl = document.getElementById('settings-category-importance-list');
 
 function renderCategoryImportanceSettings() {
-  const cats = categoriesForType('expense');
+  const cats = categoriesForType('expense').filter((cat) => cat.custom);
+  if (!cats.length) {
+    settingsCategoryImportanceListEl.innerHTML = `<p class="avanza-note">${escapeHtml(t('settings.categoryImportanceEmpty'))}</p>`;
+    return;
+  }
   settingsCategoryImportanceListEl.innerHTML = cats
     .map((cat) => {
       const level = getCategoryImportance(cat.value);
@@ -3684,35 +3693,31 @@ expensesListEl.addEventListener('click', (event) => {
 });
 
 // ── Subscription & recurring payment detection ──────────────────────────────
-// Pure code, no AI: finds payments in Live expenses that repeat on a regular
-// cycle with a steady amount. Steps:
+// Pure code, no AI: finds payments in Live expenses that are charged every
+// month with a steady amount. Steps:
 //   1. group expenses by known merchant, else counterparty, else description
 //      (same keys as the category rules), and by currency
 //   2. one "charge" per day per group (several same-day payments are summed)
-//   3. the median gap between charges must match a cycle (weekly … yearly),
-//      and most gaps must fall inside that cycle's range
-//   4. the amount must be steady — within 5% ("fixed"), or within 35% for a
-//      very regular monthly-or-longer bill like electricity ("varies")
-//   5. enough charges to be sure: 4 for weekly/biweekly, 3 for monthly; 2
-//      when the service is a known subscription brand, the amounts are
-//      identical, or the cycle is quarterly or longer
-// Groceries/dining with varying amounts never qualify — frequent, not fixed.
+//   3. the median gap between charges must be about a month, and most gaps
+//      must be about a month too
+//   4. the latest 3 charges must be 3 months in a row — two could be a
+//      coincidence, so even a known brand needs three
+//   5. the amount must be steady — within 5% ("fixed"), or within 35% for a
+//      very regular bill ("varies")
+//   6. never groceries, dining, shopping, housing (rent) or utilities — those
+//      are regular living costs, not subscriptions. Recategorizing an entry
+//      changes this.
+// Weekly, quarterly and yearly payments are not counted.
 
 // perYear: whole charges in a year (a monthly plan is 12 charges, not
 // 365.25 / 30.44 of them) — what the yearly cost is built from.
 const SUBSCRIPTION_CYCLES = [
-  { id: 'weekly', label: 'Weekly', days: 7, min: 5, max: 9, minCharges: 4, perYear: 52 },
-  { id: 'biweekly', label: 'Every 2 weeks', days: 14, min: 12, max: 17, minCharges: 4, perYear: 26 },
-  { id: 'monthly', label: 'Monthly', days: 30.44, min: 26, max: 35, minCharges: 3, perYear: 12 },
-  { id: 'bimonthly', label: 'Every 2 months', days: 60.9, min: 55, max: 67, minCharges: 2, perYear: 6 },
-  { id: 'quarterly', label: 'Quarterly', days: 91.3, min: 80, max: 100, minCharges: 2, perYear: 4 },
-  { id: 'halfyearly', label: 'Every 6 months', days: 182.6, min: 165, max: 200, minCharges: 2, perYear: 2 },
-  { id: 'yearly', label: 'Yearly', days: 365.25, min: 340, max: 390, minCharges: 2, perYear: 1 }
+  { id: 'monthly', label: 'Monthly', days: 30.44, min: 26, max: 35, minCharges: 3, perYear: 12 }
 ];
+const NOT_SUBSCRIPTION_CATEGORIES = new Set(['groceries', 'dining', 'shopping', 'housing', 'utilities']);
 
-// Known subscription brands — fewer charges needed to be sure — and which
-// of them do the same job (two of the same family = an overlap worth
-// flagging). Matched as whole words in the group's normalized name.
+// Subscription brands that do the same job (two of the same family = an
+// overlap worth flagging). Matched as whole words in the group's normalized name.
 const SUBSCRIPTION_FAMILIES = {
   'video streaming': ['netflix', 'hbo', 'hbo max', 'disney', 'viaplay', 'prime video', 'cmore', 'c more', 'apple tv', 'discovery', 'skyshowtime', 'paramount'],
   'music streaming': ['spotify', 'tidal', 'deezer', 'apple music', 'youtube music', 'soundcloud'],
@@ -3721,7 +3726,6 @@ const SUBSCRIPTION_FAMILIES = {
   'cloud storage': ['icloud', 'google one', 'dropbox', 'onedrive'],
   'news': ['dn', 'svd', 'aftonbladet plus', 'expressen premium', 'nyt', 'economist']
 };
-const SUBSCRIPTION_BRAND_WORDS = ['youtube premium', 'chatgpt', 'openai', 'claude', 'anthropic', 'adobe', 'microsoft', 'office', 'playstation plus', 'xbox game pass', 'nintendo online', 'patreon', 'twitch', 'duolingo', 'linkedin premium', 'tinder', 'bumble', 'hinge', 'headspace', 'calm', 'canva', 'notion', 'github'];
 
 function subscriptionFamilyOf(name) {
   const padded = ` ${name} `;
@@ -3729,11 +3733,6 @@ function subscriptionFamilyOf(name) {
     if (words.some((w) => padded.includes(` ${w} `))) return family;
   }
   return null;
-}
-
-function isKnownSubscriptionBrand(name) {
-  const padded = ` ${name} `;
-  return Boolean(subscriptionFamilyOf(name)) || SUBSCRIPTION_BRAND_WORDS.some((w) => padded.includes(` ${w} `));
 }
 
 function median(values) {
@@ -3776,7 +3775,9 @@ function detectSubscriptions(entries, todayIso = todayLocalISODate()) {
     const byDay = new Map();
     for (const e of g.entries) byDay.set(e.date, (byDay.get(e.date) || 0) + e.amountOriginal);
     const charges = [...byDay.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([date, amount]) => ({ date, amount }));
-    if (charges.length < 2) continue;
+    if (charges.length < SUBSCRIPTION_CYCLES[0].minCharges) continue;
+    const latest = g.entries.reduce((a, b) => (a.date > b.date ? a : b));
+    if (NOT_SUBSCRIPTION_CATEGORIES.has(latest.category)) continue;
 
     const gaps = charges.slice(1).map((c, i) => daysBetween(charges[i].date, c.date));
     const gap = median(gaps);
@@ -3784,6 +3785,8 @@ function detectSubscriptions(entries, todayIso = todayLocalISODate()) {
     if (!cycle) continue;
     const regularShare = gaps.filter((d) => d >= cycle.min && d <= cycle.max).length / gaps.length;
     if (regularShare < 0.6) continue;
+    // The latest charges must be a run of whole months, none skipped.
+    if (gaps.slice(-(cycle.minCharges - 1)).some((d) => d < cycle.min || d > cycle.max)) continue;
 
     const recent = charges.slice(-6).map((c) => c.amount);
     const typical = median(recent);
@@ -3801,18 +3804,7 @@ function detectSubscriptions(entries, todayIso = todayLocalISODate()) {
     const longCycle = cycle.days >= 28;
     if (!fixed && !(longCycle && spread <= 0.35 && regularShare >= 0.8)) continue;
 
-    const latest = g.entries.reduce((a, b) => (a.date > b.date ? a : b));
-    if (!fixed && (latest.category === 'groceries' || latest.category === 'dining')) continue;
-
     const nameNorm = g.nameKey || '';
-    const known = isKnownSubscriptionBrand(nameNorm);
-    // Identical amounts are strong evidence (rent, a fixed Swish) — but not
-    // in shopping/groceries/dining, where buying the same thing twice a
-    // month apart is just a coincidence.
-    const identical = recent.every((a) => Math.abs(a - recent[0]) < 0.005)
-      && !['shopping', 'groceries', 'dining'].includes(latest.category);
-    const minCharges = known || identical ? 2 : cycle.minCharges;
-    if (charges.length < minCharges) continue;
 
     const priceChange = fixed && priceStep ? { from: beforeTypical, to: last.amount } : null;
     const amount = fixed ? last.amount : typical;
@@ -3938,7 +3930,7 @@ function renderSubscriptions() {
     ${insights.length ? `<ul class="subscription-insights">${insights.join('')}</ul>` : ''}
     ${active.length
       ? `<ul class="subscription-list">${active.map((s) => subscriptionRowHtml(s)).join('')}</ul>`
-      : '<p class="avanza-note">No regular payments found yet. They show up once the same payment has repeated on a regular cycle a few times.</p>'}
+      : '<p class="avanza-note">No regular payments found yet. A payment shows up here once it has been charged 3 months in a row at about the same amount. Groceries, dining, shopping, rent and utilities are not counted.</p>'}
     ${ended.length ? `
       <details class="restore-list">
         <summary>Possibly cancelled (${ended.length})</summary>
@@ -4124,8 +4116,10 @@ function normalizeLiveSettings(raw) {
   };
 }
 
+// The Expenses page shows bank transactions (Live expenses) and the
+// entries typed in with its "Add manually" form side by side.
 function activeExpenseEntries() {
-  return expensesMode === 'live' ? liveExpenseEntries() : expenses;
+  return [...liveExpenseEntries(), ...expenses];
 }
 
 // "ICA MAXI 1234 STOCKHOLM" and "ICA MAXI 5678 STOCKHOLM" → "ica maxi
@@ -5088,6 +5082,12 @@ accountsList.addEventListener('click', (event) => {
     hiddenPositionIds.clear();
     saveHiddenPositionIds();
     refreshCryptoPortfolioCard();
+    return;
+  }
+
+  const viewAccountExpensesBtn = event.target.closest('[data-action="view-account-expenses"]');
+  if (viewAccountExpensesBtn) {
+    goToPage('expenses-live');
     return;
   }
 
@@ -6335,6 +6335,69 @@ function accrueAccountGrowth(accountsList) {
   return { accounts: next, changed };
 }
 
+// A brief, most-recent-first look at the expenses/earnings linked to this
+// account (see the "Account (optional)" field on the Expenses page's add
+// form) — same idea as expanding the crypto card to see its positions,
+// except this works for any account type an expense happens to be linked
+// to, not just whichever one someone's daily spending is tracked against.
+// Scoped to a rolling 7-day window rather than a flat count so the card
+// stays a quick "what happened recently" glance — anything older is still
+// just a click away via the link into the Expenses page.
+const LINKED_EXPENSES_WINDOW_DAYS = 7;
+function linkedExpensesHtml(accountId) {
+  const allLinked = expenses
+    .filter((e) => e.accountId === accountId)
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+
+  if (!allLinked.length) {
+    return `
+      <div class="linked-expenses">
+        <h4 class="linked-expenses-heading">${t('card.linkedExpenses')}</h4>
+        <p class="avanza-note">${t('card.noLinkedExpenses')}</p>
+      </div>
+    `;
+  }
+
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - LINKED_EXPENSES_WINDOW_DAYS);
+  const cutoffISO = cutoff.toISOString().slice(0, 10);
+  const recent = allLinked.filter((e) => e.date >= cutoffISO);
+
+  const rowsHtml = recent
+    .map((e) => {
+      const type = e.type === 'earning' ? 'earning' : 'expense';
+      const catMap = categoryMapForType(type);
+      const cat = catMap.get(e.category) || catMap.get('other');
+      const label = escapeHtml(categoryLabel(cat, type));
+      const dateLabel = parseISODateLocal(e.date).toLocaleDateString('en-US', { dateStyle: 'medium' });
+      const amountLabel = `${type === 'earning' ? '+' : '-'}${formatCurrency(e.amount)}`;
+      return `
+        <li class="linked-expense-row">
+          ${categorySwatchHtml(cat)}
+          <span class="linked-expense-desc">${e.description ? escapeHtml(e.description) : label}</span>
+          <span class="meta">${dateLabel}</span>
+          <span class="linked-expense-amount ${type === 'earning' ? 'gain' : 'loss'}">${amountLabel}</span>
+        </li>
+      `;
+    })
+    .join('');
+
+  const olderCount = allLinked.length - recent.length;
+
+  return `
+    <div class="linked-expenses">
+      <div class="linked-expenses-heading">
+        <h4>${t('card.linkedExpenses')}</h4>
+        <button class="link-btn" type="button" data-action="view-account-expenses" data-account-id="${escapeHtml(accountId)}">${t('card.viewAllExpenses')}</button>
+      </div>
+      ${recent.length
+        ? `<ul class="linked-expenses-list">${rowsHtml}</ul>`
+        : `<p class="avanza-note">${t('card.noRecentLinkedExpenses')}</p>`}
+      ${olderCount > 0 ? `<p class="avanza-note">${tMoreLinkedExpenses(olderCount)}</p>` : ''}
+    </div>
+  `;
+}
+
 function manualAccountCardSpec(account) {
   // Newly-created accounts start with no positions at all — a flat account
   // (bank/savings/investment/etc.) is just a balance, it never had a real
@@ -6367,7 +6430,7 @@ function manualAccountCardSpec(account) {
     headlineValue: formatCurrency(account.balance),
     headlineSub: dailyReturn != null ? `${dailyReturn >= 0 ? '+' : ''}${fmtCurrency(dailyReturn, 'USD')}/day` : null,
     headlineSubClass: gainClass(dailyReturn),
-    detailHtml: positionsHtml,
+    detailHtml: positionsHtml + linkedExpensesHtml(account.id),
     // Legacy accounts saved before this field existed have no updatedAt —
     // falls back to the old static label rather than showing a bogus date.
     footerNote: account.updatedAt ? `${t('common.lastUpdated')} ${formatLastUpdated(account.updatedAt)}` : t('card.trackedPosition'),
@@ -9405,10 +9468,10 @@ function refreshBankCards() {
   liveAccounts = [...liveAccounts.filter((a) => !a.id.startsWith('eb-')), ...specs];
   renderBankConnectionList();
   render();
-  // New/refreshed/removed bank data flows straight into the Live expenses
-  // tab if it's the one showing — that's how a newly connected account
-  // joins it without any extra step.
-  if (expensesMode === 'live' && pageExpenses.style.display !== 'none') {
+  // New/refreshed/removed bank data flows straight into the Expenses page
+  // if it's the one showing — that's how a newly connected account joins
+  // it without any extra step.
+  if (pageExpenses.style.display !== 'none') {
     renderLiveExpensePanel();
     renderExpenses();
   }
@@ -9685,12 +9748,7 @@ async function loadProfileAndRestore() {
   await refreshManualCryptoPrices();
   manualCryptoSales = profile.manualCryptoSales || [];
   if (manualCryptoPositions.length) cryptoSnapshotUpdatedAt = new Date().toISOString();
-  // Hand-typed expenses are gone along with their tab: any still in the
-  // vault (and their recently-deleted bin) are erased on this unlock.
-  expenses = [];
-  if ((profile.expenses || []).length || (profile.deletedExpenses || []).length) {
-    await Vault.saveFields({ expenses: [], deletedExpenses: [] });
-  }
+  expenses = profile.expenses || [];
   customExpenseCategories = profile.customExpenseCategories || [];
   hiddenExpenseCategories = new Set(profile.hiddenExpenseCategories || []);
   renderExpenseCategoryOptions(expenseFormType);
@@ -9735,7 +9793,8 @@ async function loadProfileAndRestore() {
 
   bankConnections = Array.isArray(profile.bankConnections) ? profile.bankConnections : [];
   liveExpenseSettings = normalizeLiveSettings(profile.liveExpenseSettings);
-  deletedExpenses = [];
+  deletedExpenses = Array.isArray(profile.deletedExpenses) ? profile.deletedExpenses : [];
+  pruneDeletedExpenses();
   renderExpenseTrash();
   refreshBankCards();
 

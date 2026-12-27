@@ -175,7 +175,7 @@
     <div class="app-shell" id="app-shell" style="display:none">
       <nav class="app-nav" id="app-nav">
         <button type="button" class="app-nav-btn active" data-page="portfolio" data-i18n="nav.portfolio">Portfolio</button>
-        <button type="button" class="app-nav-btn" data-page="expenses-live">Live expenses</button>
+        <button type="button" class="app-nav-btn" data-page="expenses-live" data-i18n="nav.expenses">Expenses</button>
         <button type="button" class="app-nav-btn" data-page="budget" data-i18n="nav.budget">Budget</button>
       </nav>
 
@@ -551,10 +551,11 @@
 
       <section id="page-expenses" class="app-page" style="display:none">
         <div class="content-grid">
-          <!-- Live expenses tab: replaces the "Add expense" form below while
-               that tab is open (same page, see expensesMode in app.js).
-               Entries come from connected bank accounts' transactions. -->
-          <aside class="panel form-panel" id="live-expense-panel" style="display:none">
+          <!-- Left column: bank transactions (Live expenses) on top, the
+               "Add manually" form under it. The overview on the right shows
+               both together (see activeExpenseEntries in app.js). -->
+          <div class="expense-side-column">
+          <aside class="panel form-panel" id="live-expense-panel">
             <h2>Live expenses</h2>
             <p class="avanza-note">Every transaction from your connected bank accounts shows up here automatically — money out as an expense, money in as an earning. Pick a category on an entry and Tradone applies it to every similar transaction — same description, same person or company, or same shop — past and future. Your latest pick wins.</p>
             <div id="live-expense-accounts"></div>
@@ -609,6 +610,7 @@
             <!-- Deleted manual entries, restorable for 30 days (see deletedExpenses in app.js). -->
             <div id="expense-trash"></div>
           </aside>
+          </div>
 
           <section class="panel">
             <div class="section-heading">
@@ -895,7 +897,7 @@
 
           <div class="expense-io-section">
             <h2 data-i18n="settings.categoryImportanceHeading">Category importance</h2>
-            <p class="avanza-note" data-i18n="settings.categoryImportanceNote">Used by the Budget tab to tell necessary spending from discretionary — 1 is easiest to cut, 5 is essential. A category you haven't rated yet starts in the middle.</p>
+            <p class="avanza-note" data-i18n="settings.categoryImportanceNote">Used by the Budget tab to tell necessary spending from discretionary — 1 is easiest to cut, 5 is essential. Built-in categories are rated for you; rate the ones you added yourself here. A category you haven't rated yet starts in the middle.</p>
             <div id="settings-category-importance-list" class="importance-list"></div>
           </div>
 
