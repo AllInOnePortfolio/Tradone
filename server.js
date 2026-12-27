@@ -66,6 +66,13 @@ app.use(cors({
 }));
 app.use(express.json({ limit: '2mb' }));
 
+// Wake-up ping: the page calls this when it opens, so a sleeping Render
+// instance starts booting before the first real request. No input, no
+// data, not logged (it would only add noise).
+app.get('/health', (req, res) => {
+  res.set('Cache-Control', 'no-store').json({ ok: true });
+});
+
 // ── Rate limits for login/credential routes ─────────────────────────────────
 // Separate buckets per route because their legitimate traffic differs a lot:
 // a BankID scan polls every 1.5s for up to 5 min (~200 calls), while a

@@ -66,7 +66,11 @@ const Vault = (() => {
     // The user's own names for the built-in cards (Crypto portfolio,
     // Avanza, PayPal) — { [cardId]: name }. Bank and manual accounts keep
     // their names on the account itself.
-    cardNames: {}
+    cardNames: {},
+    // Crypto: cost basis remembered per position, and coins the user hid —
+    // both keyed by position ids that include wallet addresses.
+    costBasisOverrides: {},
+    hiddenPositionIds: []
   };
 
   // Mirrors the bounds the old server's sanitizeTrades (server.js:76-92)
@@ -361,9 +365,12 @@ const Vault = (() => {
     return true;
   }
 
-  function lockVault() {
+  // Waits for every queued write to finish (each one still needs the key
+  // to encrypt), then forgets the key.
+  async function lockVault() {
+    await writeQueue;
     sessionKey = null;
-    clearHandoff().catch(() => {});
+    await clearHandoff().catch(() => {});
   }
 
   function idbDelete(db, storeName, key) {

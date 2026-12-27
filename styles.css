@@ -4402,5 +4402,102 @@ body.dragging-active {
   color: #fbbf24;
   border-color: rgba(217, 119, 6, 0.5);
 }
+/* ── Phones ────────────────────────────────────────────────────────
+   "clip" (not just "hidden") also blocks the sideways scroll a browser
+   does on its own when focusing an element past the right edge — that
+   is what shifted whole pages left after tapping a tab. */
+html,
+body {
+  overflow-x: clip;
+}
+
+@media (max-width: 700px) {
+  /* Tabs wrap onto a second row instead of running off the page, and
+     leave room on the right for the fixed Settings gear so it never sits
+     on top of a tab. */
+  .app-nav {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-right: 44px;
+    margin-bottom: 18px;
+  }
+
+  .app-nav-btn {
+    padding: 8px 14px;
+    font-size: 0.9rem;
+  }
+
+  /* Subscription rows: name and details get the full width; the amounts
+     move under them instead of squeezing the text into a narrow column. */
+  .subscription-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px 10px;
+  }
+
+  .subscription-amounts {
+    grid-column: 2;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    white-space: normal;
+  }
+
+  .subscription-row .subscription-dismiss,
+  .subscription-row [data-subscription-undo] {
+    grid-column: 2;
+  }
+}
+/* Budget chart: "current pace" in green so it can't be mistaken for the
+   orange "needed pace" (it stays dashed as well). */
+.budget-chart-line-pace {
+  stroke: #34d399;
+}
+
+.budget-chart-legend-pace,
+.budget-chart-dot-pace {
+  background: #34d399;
+  fill: #34d399;
+}
+
+/* Words stay whole: account names and card footers wrap only between
+   words. (.account-card .meta keeps break-all for long wallet addresses;
+   the footer's meta is ordinary text.) */
+.account-card-title h3 {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.account-card-footer {
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.account-card-footer .meta {
+  word-break: normal;
+  overflow-wrap: normal;
+  min-width: 0;
+}
+
+/* Stat cards: an amount is never cut off with "…" — a long one wraps
+   between its groups or shrinks a little instead. */
+.stat-value {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: break-word;
+  font-size: clamp(0.92rem, 0.8rem + 0.4vw, 1.05rem);
+  line-height: 1.25;
+}
+
+/* Gaps: between the stacked Budget panels, and under the Account type
+   field before the section it opens. */
+#page-budget > .panel {
+  margin-bottom: 24px;
+}
+
+.form-panel > .account-form {
+  margin-bottom: 18px;
+}
 
 

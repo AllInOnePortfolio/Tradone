@@ -1,18 +1,13 @@
-const STORAGE_KEY = 'portfolio-dashboard-v1';
-const MANUAL_CRYPTO_KEY = 'portfolio-manual-crypto-v1';
-const MANUAL_CRYPTO_SALES_KEY = 'portfolio-manual-crypto-sales-v1';
+// Legacy plain-text keys, read once to move their contents into the vault.
 const HIDDEN_POSITIONS_KEY = 'portfolio-hidden-positions-v1';
 const COST_BASIS_KEY = 'portfolio-crypto-cost-basis-v1';
 const CURRENCY_KEY = 'portfolio-currency-v1';
 const PRIVACY_KEY = 'portfolio-privacy-mode-v1';
 const RATES_CACHE_KEY = 'portfolio-exchange-rates-v1';
 const CARD_ORDER_KEY = 'portfolio-card-order-v1';
-const EXPENSES_KEY = 'portfolio-expenses-v1';
 const EXPENSE_VIEW_KEY = 'portfolio-expense-view-v1';
 const EXPENSE_ENTRIES_SORT_KEY = 'portfolio-expense-entries-sort-v1';
 const EXPENSE_BREAKDOWN_FILTER_KEY = 'portfolio-expense-breakdown-filter-v1';
-const CUSTOM_EXPENSE_CATEGORIES_KEY = 'portfolio-custom-expense-categories-v1';
-const HIDDEN_EXPENSE_CATEGORIES_KEY = 'portfolio-hidden-expense-categories-v1';
 const CATEGORY_COLOR_OVERRIDES_KEY = 'portfolio-category-color-overrides-v1';
 const EXPENSE_DEFAULT_ACCOUNT_KEY = 'portfolio-expense-default-account-v1';
 const NUMBER_DECIMALS_KEY = 'portfolio-number-decimals-v1';
@@ -20,6 +15,17 @@ const DECIMAL_SEPARATOR_KEY = 'portfolio-decimal-separator-v1';
 const MERGE_STAKED_KEY = 'portfolio-merge-staked-v1';
 const WEEK_START_KEY = 'portfolio-week-start-v1';
 const LANGUAGE_KEY = 'portfolio-language-v1';
+// Older versions also wrote accounts, expenses, crypto and categories here in
+// plain text, next to the encrypted vault (which never read them). The vault
+// is the only copy now; erase any leftovers. The crypto cost-basis and
+// hidden-coin lists are moved into the vault first — see
+// moveLegacyCryptoListsIntoVault.
+for (const key of [
+  'portfolio-dashboard-v1', 'portfolio-manual-crypto-v1', 'portfolio-manual-crypto-sales-v1',
+  'portfolio-expenses-v1', 'portfolio-custom-expense-categories-v1', 'portfolio-hidden-expense-categories-v1'
+]) {
+  try { localStorage.removeItem(key); } catch {}
+}
 const NEWS_SORT_KEY = 'portfolio-news-sort-v1';
 const NEWS_PANEL_WIDTH_KEY = 'portfolio-news-panel-width-v1';
 const FORM_PANEL_WIDTH_KEY = 'portfolio-form-panel-width-v1';
@@ -32,6 +38,10 @@ const FORM_PANEL_WIDTH_KEY = 'portfolio-form-panel-width-v1';
 const API_BASE = ['localhost', '127.0.0.1'].includes(location.hostname)
   ? 'http://localhost:3002'
   : 'https://tradone.onrender.com'; // Render service name is "Tradone", not "tradone-relay"
+
+// Wakes the relay (Render puts it to sleep when idle) as soon as the page
+// opens. A bare GET: no body, no cookies, no referrer — nothing about the user.
+fetch(`${API_BASE}/health`, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' }).catch(() => {});
 
 // Declared this early (rather than down with the rest of the Portfolio News
 // code) because refreshAvanzaCard/refreshCryptoPortfolioCard's call to
@@ -1147,20 +1157,27 @@ function applyDecimalSeparator(formatted) {
 let exchangeRates = { USD: 1 };
 
 async function loadExchangeRates() {
+  let cached = null;
   try {
-    const cached = JSON.parse(localStorage.getItem(RATES_CACHE_KEY) || 'null');
-    if (cached && Date.now() - cached.fetchedAt < 12 * 60 * 60 * 1000) {
-      exchangeRates = cached.rates;
-      return;
-    }
-
+    cached = JSON.parse(localStorage.getItem(RATES_CACHE_KEY) || 'null');
+  } catch {}
+  const cachedRates = cached && cached.rates && typeof cached.rates === 'object' ? cached.rates : null;
+  if (cachedRates && Date.now() - cached.fetchedAt < 12 * 60 * 60 * 1000) {
+    exchangeRates = { USD: 1, ...cachedRates };
+    return;
+  }
+  try {
     const res = await fetch('https://api.frankfurter.dev/v1/latest?base=USD');
+    if (!res.ok) throw new Error(`Rates request failed (${res.status})`);
     const data = await res.json();
+    if (!data || !data.rates || typeof data.rates !== 'object') throw new Error('Rates response had no rates');
     exchangeRates = { USD: 1, ...data.rates };
     localStorage.setItem(RATES_CACHE_KEY, JSON.stringify({ rates: exchangeRates, fetchedAt: Date.now() }));
   } catch {
-    // Falls back to whatever's already in exchangeRates (USD-only on first
-    // ever load) — non-USD amounts just won't convert until this succeeds.
+    // The rate service is down: the last saved rates, however old, beat
+    // none at all (USD-only on a first-ever load, when nothing is saved —
+    // non-USD amounts then just won't convert until this succeeds).
+    if (cachedRates) exchangeRates = { USD: 1, ...cachedRates };
   }
 }
 
@@ -1215,12 +1232,21 @@ async function withLoading(fn) {
   }
 }
 
-// Individually hidden coins/positions (e.g. spam airdrops) — persisted
-// separately from the manual accounts, since they apply to live data.
-const hiddenPositionIds = new Set(JSON.parse(localStorage.getItem(HIDDEN_POSITIONS_KEY) || '[]'));
+// Writes one vault field on its own, without touching the rest — for small
+// lists that change outside the main save flow. Silent when locked; a failed
+// write is logged, same as syncProfileToServer.
+function saveVaultFieldQuietly(name, value) {
+  if (!Vault.isUnlocked()) return;
+  Vault.saveField(name, value).catch((err) => console.error('Vault save failed:', err));
+}
+
+// Individually hidden coins/positions (e.g. spam airdrops) — kept in the
+// encrypted vault (their ids include wallet addresses), loaded at the start
+// of loadProfileAndRestore.
+const hiddenPositionIds = new Set();
 
 function saveHiddenPositionIds() {
-  localStorage.setItem(HIDDEN_POSITIONS_KEY, JSON.stringify([...hiddenPositionIds]));
+  saveVaultFieldQuietly('hiddenPositionIds', [...hiddenPositionIds]);
 }
 
 // Per-position { firstReceivedDate, priceAtFirstReceived }, keyed by
@@ -1233,44 +1259,22 @@ function saveHiddenPositionIds() {
 // (BNB Smart Chain/Optimism/NEAR, or a failed lookup on another chain), it
 // holds whatever date+price the user set by hand via the "Set date" row
 // action. Applied in applyCostBasisOverride, below.
-const costBasisOverrides = JSON.parse(localStorage.getItem(COST_BASIS_KEY) || '{}');
+// Kept in the encrypted vault, loaded at the start of loadProfileAndRestore.
+const costBasisOverrides = {};
 
 function saveCostBasisOverrides() {
-  localStorage.setItem(COST_BASIS_KEY, JSON.stringify(costBasisOverrides));
+  saveVaultFieldQuietly('costBasisOverrides', { ...costBasisOverrides });
 }
 
-const defaultAccounts = [
-  {
-    id: crypto.randomUUID(),
-    type: 'wallet',
-    name: 'Main Wallet',
-    identifier: '0xA1b2C3d4E5f6...',
-    balance: 12450,
-    positions: [
-      { symbol: 'BTC', amount: '0.42', value: 18200 },
-      { symbol: 'ETH', amount: '12.5', value: 3200 }
-    ]
-  },
-  {
-    id: crypto.randomUUID(),
-    type: 'broker',
-    name: 'Avanza',
-    identifier: 'SE-884321',
-    balance: 34250,
-    positions: [
-      { symbol: 'AAPL', amount: '13', value: 5400 },
-      { symbol: 'MSFT', amount: '8', value: 3600 }
-    ]
-  }
-];
-
-let accounts = loadAccounts();
-let manualCryptoPositions = loadManualCryptoPositions();
+// All of these are vault-only: empty until loadProfileAndRestore fills them
+// after unlock, saved by syncProfileToServer, never kept in plain text.
+let accounts = [];
+let manualCryptoPositions = [];
 // Manually-logged closed crypto trades (realized P&L) — on-chain transfers
 // aren't reliably "sales" (could be a self-transfer, a swap, a staking
 // deposit), so unlike Avanza's broker-confirmed sells, these are entered by
 // hand rather than inferred from wallet activity.
-let manualCryptoSales = loadManualCryptoSales();
+let manualCryptoSales = [];
 
 // Live data loaded from the wallet / Avanza integrations — not persisted,
 // rendered as extra cards inside the same "Your accounts" list.
@@ -1436,7 +1440,7 @@ function enhanceSelect(selectEl, { searchable = false, searchPlaceholder = 'Type
     const html = options
       .map((opt) => {
         const selected = opt.value === selectEl.value;
-        return `<li role="option" data-value="${opt.value}" class="${selected ? 'selected' : ''}" aria-selected="${selected}">${opt.textContent}</li>`;
+        return `<li role="option" data-value="${escapeHtml(opt.value)}" class="${selected ? 'selected' : ''}" aria-selected="${selected}">${escapeHtml(opt.textContent)}</li>`;
       })
       .join('');
     if (searchable) {
@@ -1761,7 +1765,6 @@ async function submitCryptoManual() {
     { id: crypto.randomUUID(), symbol, name: name || symbol, amount, value, coinId },
     ...manualCryptoPositions
   ];
-  saveManualCryptoPositions();
   syncProfileToServer();
   cryptoSnapshotUpdatedAt = new Date().toISOString();
   refreshCryptoPortfolioCard();
@@ -1815,7 +1818,6 @@ function submitCryptoSale() {
     { id: crypto.randomUUID(), symbol, soldDate, volume, buyPrice, sellPrice },
     ...manualCryptoSales
   ];
-  saveManualCryptoSales();
   syncProfileToServer();
   refreshCryptoPortfolioCard();
   cryptoSaleForm.reset();
@@ -1861,7 +1863,6 @@ brokerManualForm.addEventListener('submit', (event) => {
     updatedAt: new Date().toISOString()
   };
   accounts = [newAccount, ...accounts];
-  saveAccounts();
   syncProfileToServer();
   render();
   brokerManualForm.reset();
@@ -1932,7 +1933,6 @@ flatForm.addEventListener('submit', (event) => {
     updatedAt: new Date().toISOString()
   };
   accounts = [newAccount, ...accounts];
-  saveAccounts();
   syncProfileToServer();
   render();
   flatForm.reset();
@@ -2004,17 +2004,9 @@ let categoryImportance = {};
 // `value` just mirrors `id`; it exists so a custom category is a drop-in
 // replacement for a built-in one everywhere `cat.value` is read (options,
 // expense.category, map keys), without every call site needing a branch.
-function loadCustomExpenseCategories() {
-  try {
-    return JSON.parse(localStorage.getItem(CUSTOM_EXPENSE_CATEGORIES_KEY) || '[]');
-  } catch {
-    return [];
-  }
-}
-function saveCustomExpenseCategories() {
-  localStorage.setItem(CUSTOM_EXPENSE_CATEGORIES_KEY, JSON.stringify(customExpenseCategories));
-}
-let customExpenseCategories = loadCustomExpenseCategories();
+// Kept only in the encrypted vault (see syncProfileToServer and
+// loadProfileAndRestore) — never in plain localStorage.
+let customExpenseCategories = [];
 
 // A built-in category can't be deleted (it's a code constant, not stored
 // data) but can be hidden per user — same "hide, don't delete" idea as
@@ -2023,17 +2015,8 @@ let customExpenseCategories = loadCustomExpenseCategories();
 // never offered a hide button (see setupExpenseCategorySelect's renderMenu)
 // — it's the fallback bucket every orphaned/hidden category's expenses
 // fall into, so hiding it would break that fallback.
-function loadHiddenExpenseCategories() {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(HIDDEN_EXPENSE_CATEGORIES_KEY) || '[]'));
-  } catch {
-    return new Set();
-  }
-}
-function saveHiddenExpenseCategories() {
-  localStorage.setItem(HIDDEN_EXPENSE_CATEGORIES_KEY, JSON.stringify([...hiddenExpenseCategories]));
-}
-let hiddenExpenseCategories = loadHiddenExpenseCategories();
+// Vault-only, like customExpenseCategories above.
+let hiddenExpenseCategories = new Set();
 
 // A built-in category's color is a code constant (see EXPENSE_CATEGORIES/
 // EARNING_CATEGORIES below) — this is where a per-user pick made via the
@@ -2086,12 +2069,12 @@ const EXPENSE_CATEGORY_ICONS = {
 function categorySwatchInnerHtml(cat) {
   if (cat.icon && EXPENSE_CATEGORY_ICONS[cat.icon]) {
     return `
-      <span class="expense-bar-swatch expense-bar-swatch-icon" style="color:${cat.color}">
+      <span class="expense-bar-swatch expense-bar-swatch-icon" style="color:${safeCssColor(cat.color)}">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${EXPENSE_CATEGORY_ICONS[cat.icon]}</svg>
       </span>
     `;
   }
-  return `<span class="expense-bar-swatch" style="background:${cat.color}"></span>`;
+  return `<span class="expense-bar-swatch" style="background:${safeCssColor(cat.color)}"></span>`;
 }
 
 // The dot/icon shown next to a category everywhere it appears (dropdown,
@@ -2104,7 +2087,7 @@ function categorySwatchHtml(cat) {
 
 function categorySwatchButtonHtml(cat) {
   return `
-    <button type="button" class="expense-category-swatch-btn" data-swatch-value="${cat.value}" title="${t('expenses.changeColorTitle')}">
+    <button type="button" class="expense-category-swatch-btn" data-swatch-value="${escapeHtml(cat.value)}" title="${t('expenses.changeColorTitle')}">
       ${categorySwatchInnerHtml(cat)}
     </button>
   `;
@@ -2178,8 +2161,8 @@ function renderCategoryImportanceSettings() {
         .map((n) => `<button type="button" class="importance-bubble${n <= level ? ' filled' : ''}" data-level="${n}" title="${n}"></button>`)
         .join('');
       return `
-        <div class="importance-row" data-category="${cat.value}">
-          <span class="importance-row-label">${categorySwatchHtml(cat)}<span>${categoryLabel(cat, 'expense')}</span></span>
+        <div class="importance-row" data-category="${escapeHtml(cat.value)}">
+          <span class="importance-row-label">${categorySwatchHtml(cat)}<span>${escapeHtml(categoryLabel(cat, 'expense'))}</span></span>
           <div class="importance-bubbles" role="group" aria-label="${t('settings.categoryImportanceHeading')}">${bubbles}</div>
         </div>
       `;
@@ -2201,19 +2184,9 @@ settingsCategoryImportanceListEl.addEventListener('click', (event) => {
   if (pageBudget.style.display !== 'none') renderBudgetSuggestions();
 });
 
-function loadExpenses() {
-  try {
-    return JSON.parse(localStorage.getItem(EXPENSES_KEY) || '[]');
-  } catch {
-    return [];
-  }
-}
-
-function saveExpenses() {
-  localStorage.setItem(EXPENSES_KEY, JSON.stringify(expenses));
-}
-
-let expenses = loadExpenses();
+// Vault-only: filled in by loadProfileAndRestore after unlock, saved by
+// syncProfileToServer. Never written to plain localStorage.
+let expenses = [];
 
 // yyyy-mm-dd string helpers, kept local-time throughout — `new Date("yyyy-mm-dd")`
 // parses as UTC midnight, which silently shifts a day backward in any
@@ -2303,7 +2276,7 @@ function renderExpenseAccountOptions() {
   const linkable = accounts.filter((a) => a.type !== 'wallet');
   expenseAccountSelect.innerHTML = [
     `<option value="" data-i18n="expenses.accountNone">${t('expenses.accountNone')}</option>`,
-    ...linkable.map((a) => `<option value="${a.id}">${a.name || t(`accountType.${a.type}`)} — ${t(`accountType.${a.type}`)}</option>`)
+    ...linkable.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name || t(`accountType.${a.type}`))} — ${t(`accountType.${a.type}`)}</option>`)
   ].join('');
   // Keep whatever was selected if that account still exists (e.g. a
   // re-render triggered by something unrelated mid-edit); otherwise fall
@@ -2332,7 +2305,7 @@ function renderExpenseCategoryOptions(type) {
   expenseCategoryInput.innerHTML = categoriesForType(type)
     .map((cat) => {
       const i18nAttr = cat.custom ? '' : ` data-i18n="${prefix}.${cat.value}"`;
-      return `<option value="${cat.value}"${i18nAttr}>${categoryLabel(cat, type)}</option>`;
+      return `<option value="${escapeHtml(cat.value)}"${i18nAttr}>${escapeHtml(categoryLabel(cat, type))}</option>`;
     })
     .join('');
   refreshCustomSelect(expenseCategoryInput);
@@ -2387,12 +2360,12 @@ function setupExpenseCategorySelect() {
         // expenses fall back to (see categoryMapForType's callers) —
         // removing it would break that fallback, so it never gets a ×.
         const removeBtn = cat.value !== 'other'
-          ? `<button type="button" class="expense-category-remove-btn" data-remove-value="${cat.value}" data-remove-custom="${cat.custom ? '1' : '0'}" title="${t('expenses.removeCategoryTitle')}">&times;</button>`
+          ? `<button type="button" class="expense-category-remove-btn" data-remove-value="${escapeHtml(cat.value)}" data-remove-custom="${cat.custom ? '1' : '0'}" title="${t('expenses.removeCategoryTitle')}">&times;</button>`
           : '';
         return `
-          <li role="option" data-value="${cat.value}" class="expense-category-option${selected ? ' selected' : ''}" aria-selected="${selected}">
+          <li role="option" data-value="${escapeHtml(cat.value)}" class="expense-category-option${selected ? ' selected' : ''}" aria-selected="${selected}">
             ${categorySwatchHtml(cat)}
-            <span class="expense-category-option-label">${categoryLabel(cat, type)}</span>
+            <span class="expense-category-option-label">${escapeHtml(categoryLabel(cat, type))}</span>
             ${removeBtn}
           </li>
         `;
@@ -2437,7 +2410,7 @@ function setupExpenseCategorySelect() {
   let pendingEditIcon = null;
 
   function showEditCategoryRow(cat) {
-    const li = menu.querySelector(`li[data-value="${cat.value}"]`);
+    const li = menu.querySelector(`li[data-value="${CSS.escape(cat.value)}"]`);
     if (!li) return;
     editingCategoryId = cat.id;
     pendingEditIcon = cat.icon || null;
@@ -2480,7 +2453,6 @@ function setupExpenseCategorySelect() {
       cat.id === id ? { ...cat, label: categoryName, icon: pendingEditIcon } : cat
     );
     editingCategoryId = null;
-    saveCustomExpenseCategories();
     syncProfileToServer();
     const type = expenseFormType;
     renderExpenseCategoryOptions(type);
@@ -2504,7 +2476,6 @@ function setupExpenseCategorySelect() {
       ...customExpenseCategories,
       { id, value: id, type, label: categoryName, color: nextCustomCategoryColor(type), custom: true }
     ];
-    saveCustomExpenseCategories();
     syncProfileToServer();
     // renderExpenseCategoryOptions rebuilds every <option> via innerHTML,
     // which resets .value to whatever the browser defaults an option-less
@@ -2553,13 +2524,11 @@ function setupExpenseCategorySelect() {
       if (isCustom) {
         if (!confirm('Delete this category? Existing expenses under it will show as "Other" instead.')) return;
         customExpenseCategories = customExpenseCategories.filter((cat) => cat.id !== value);
-        saveCustomExpenseCategories();
         syncProfileToServer();
       } else {
         // Not a real delete (it's a code constant) — just hidden for this
         // user, same idea as hiddenPositionIds for on-chain crypto positions.
         hiddenExpenseCategories.add(`${type}:${value}`);
-        saveHiddenExpenseCategories();
         syncProfileToServer();
       }
       // The category just removed might be the one currently selected —
@@ -2800,7 +2769,6 @@ expenseForm.addEventListener('submit', (event) => {
     { id: crypto.randomUUID(), type: expenseFormType, category, description, amount, amountOriginal, amountCurrency, date, accountId, createdAt: new Date().toISOString() },
     ...expenses
   ];
-  saveExpenses();
   if (accountId) {
     // An earning adds to the account's balance, an expense deducts from it —
     // same sign convention as totalEarned/totalSpent above. render() picks up
@@ -2976,7 +2944,7 @@ function setupExpenseCsvIO() {
     const linkable = accounts.filter((a) => a.type !== 'wallet');
     importAccountSelect.innerHTML = [
       `<option value="" data-i18n="expenses.accountNone">${t('expenses.accountNone')}</option>`,
-      ...linkable.map((a) => `<option value="${a.id}">${a.name || t(`accountType.${a.type}`)} — ${t(`accountType.${a.type}`)}</option>`)
+      ...linkable.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name || t(`accountType.${a.type}`))} — ${t(`accountType.${a.type}`)}</option>`)
     ].join('');
     refreshCustomSelect(importAccountSelect);
   }
@@ -3079,8 +3047,6 @@ function setupExpenseCsvIO() {
     }));
 
     expenses = [...newEntries, ...expenses];
-    saveExpenses();
-    saveCustomExpenseCategories();
 
     if (account) {
       // One combined balance adjustment rather than one applyAccountBalanceDelta
@@ -3219,7 +3185,7 @@ function renderExpenseList(rows, total) {
       const pct = total > 0 ? (row.amount / total) * 100 : 0;
       const sign = row.type === 'earning' ? '+' : '';
       const amountLabel = `${sign}${fmtCurrency(row.amount, 'USD')}`;
-      const label = categoryLabel(row, row.type);
+      const label = escapeHtml(categoryLabel(row, row.type));
       return `
         <div class="expense-bar-row" style="animation-delay:${index * 55}ms">
           <div class="expense-bar-label">
@@ -3227,7 +3193,7 @@ function renderExpenseList(rows, total) {
             <span>${label}</span>
           </div>
           <div class="expense-bar-track" title="${label}: ${amountLabel} (${pct.toFixed(1)}%)">
-            <div class="expense-bar-fill" data-target-width="${pct}" style="width:0%; background:${row.color}"></div>
+            <div class="expense-bar-fill" data-target-width="${pct}" style="width:0%; background:${safeCssColor(row.color)}"></div>
           </div>
           <div class="expense-bar-amount ${row.type === 'earning' ? 'gain' : ''}">${amountLabel} <span class="expense-bar-pct">${pct.toFixed(0)}%</span></div>
         </div>
@@ -3264,7 +3230,7 @@ function renderExpenseWheel(rows, total) {
       const share = total > 0 ? row.amount / total : 0;
       const dash = share * circumference;
       const gap = circumference - dash;
-      const circle = `<circle cx="${size / 2}" cy="${size / 2}" r="${radius}" fill="none" stroke="${row.color}" stroke-width="${strokeWidth}" stroke-dasharray="0 ${circumference}" stroke-dashoffset="${-cumulative}" data-target-dash="${dash}" data-target-gap="${gap}" style="transition-delay:${index * 110}ms" />`;
+      const circle = `<circle cx="${size / 2}" cy="${size / 2}" r="${radius}" fill="none" stroke="${safeCssColor(row.color)}" stroke-width="${strokeWidth}" stroke-dasharray="0 ${circumference}" stroke-dashoffset="${-cumulative}" data-target-dash="${dash}" data-target-gap="${gap}" style="transition-delay:${index * 110}ms" />`;
       cumulative += dash;
       return circle;
     })
@@ -3275,7 +3241,7 @@ function renderExpenseWheel(rows, total) {
       const pct = total > 0 ? (row.amount / total) * 100 : 0;
       const sign = row.type === 'earning' ? '+' : '';
       const amountLabel = `${sign}${fmtCurrency(row.amount, 'USD')}`;
-      const label = categoryLabel(row, row.type);
+      const label = escapeHtml(categoryLabel(row, row.type));
       return `
         <div class="expense-wheel-legend-row" style="animation-delay:${index * 55 + 150}ms">
           ${categorySwatchHtml(row)}
@@ -3488,19 +3454,19 @@ function expenseEntryTypeAndCategory(e) {
 function renderExpenseEntryCard(e) {
   if (e.live) return renderLiveExpenseEntryCard(e);
   const { type, cat } = expenseEntryTypeAndCategory(e);
-  const label = categoryLabel(cat, type);
+  const label = escapeHtml(categoryLabel(cat, type));
   const dateLabel = parseISODateLocal(e.date).toLocaleDateString('en-US', { dateStyle: 'medium' });
   const amountLabel = `${type === 'earning' ? '+' : ''}${formatEnteredCurrency(e.amount, e.amountOriginal, e.amountCurrency)}`;
   return `
-    <article class="account-card" data-expense-id="${e.id}" data-expense-date="${e.date}">
+    <article class="account-card" data-expense-id="${escapeHtml(e.id)}" data-expense-date="${escapeHtml(e.date)}">
       <div class="expense-entry-row">
         ${categorySwatchHtml(cat)}
         <div class="expense-entry-main">
-          <h3>${e.description || label}</h3>
+          <h3>${e.description ? escapeHtml(e.description) : label}</h3>
           <div class="meta">${label} &middot; ${dateLabel}</div>
         </div>
         <span class="account-card-value ${type === 'earning' ? 'gain' : ''}">${amountLabel}</span>
-        <button class="remove-btn" data-expense-id="${e.id}" title="${t('expenses.removeTitle')}">
+        <button class="remove-btn" data-expense-id="${escapeHtml(e.id)}" title="${t('expenses.removeTitle')}">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
             <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
           </svg>
@@ -3572,7 +3538,7 @@ function renderExpenseEntriesByCategory(periodExpenses) {
   return [...groups.values()]
     .sort((a, b) => b.total - a.total)
     .map((group) => {
-      const label = categoryLabel(group.cat, group.type);
+      const label = escapeHtml(categoryLabel(group.cat, group.type));
       const totalLabel = `${group.type === 'earning' ? '+' : ''}${formatCurrency(group.total)}`;
       const entriesHtml = renderEntriesByDay(group.entries, { compact: true });
       return `
@@ -3707,7 +3673,6 @@ expensesListEl.addEventListener('click', (event) => {
   if (!removeBtn) return;
   const removedEntry = expenses.find((e) => e.id === removeBtn.dataset.expenseId);
   expenses = expenses.filter((e) => e.id !== removeBtn.dataset.expenseId);
-  saveExpenses();
   // Kept in "Recently deleted" for 30 days instead of being gone for good.
   if (removedEntry) {
     deletedExpenses = [{ entry: removedEntry, deletedAt: new Date().toISOString() }, ...deletedExpenses];
@@ -3741,14 +3706,16 @@ expensesListEl.addEventListener('click', (event) => {
 //      identical, or the cycle is quarterly or longer
 // Groceries/dining with varying amounts never qualify — frequent, not fixed.
 
+// perYear: whole charges in a year (a monthly plan is 12 charges, not
+// 365.25 / 30.44 of them) — what the yearly cost is built from.
 const SUBSCRIPTION_CYCLES = [
-  { id: 'weekly', label: 'Weekly', days: 7, min: 5, max: 9, minCharges: 4 },
-  { id: 'biweekly', label: 'Every 2 weeks', days: 14, min: 12, max: 17, minCharges: 4 },
-  { id: 'monthly', label: 'Monthly', days: 30.44, min: 26, max: 35, minCharges: 3 },
-  { id: 'bimonthly', label: 'Every 2 months', days: 60.9, min: 55, max: 67, minCharges: 2 },
-  { id: 'quarterly', label: 'Quarterly', days: 91.3, min: 80, max: 100, minCharges: 2 },
-  { id: 'halfyearly', label: 'Every 6 months', days: 182.6, min: 165, max: 200, minCharges: 2 },
-  { id: 'yearly', label: 'Yearly', days: 365.25, min: 340, max: 390, minCharges: 2 }
+  { id: 'weekly', label: 'Weekly', days: 7, min: 5, max: 9, minCharges: 4, perYear: 52 },
+  { id: 'biweekly', label: 'Every 2 weeks', days: 14, min: 12, max: 17, minCharges: 4, perYear: 26 },
+  { id: 'monthly', label: 'Monthly', days: 30.44, min: 26, max: 35, minCharges: 3, perYear: 12 },
+  { id: 'bimonthly', label: 'Every 2 months', days: 60.9, min: 55, max: 67, minCharges: 2, perYear: 6 },
+  { id: 'quarterly', label: 'Quarterly', days: 91.3, min: 80, max: 100, minCharges: 2, perYear: 4 },
+  { id: 'halfyearly', label: 'Every 6 months', days: 182.6, min: 165, max: 200, minCharges: 2, perYear: 2 },
+  { id: 'yearly', label: 'Yearly', days: 365.25, min: 340, max: 390, minCharges: 2, perYear: 1 }
 ];
 
 // Known subscription brands — fewer charges needed to be sure — and which
@@ -3785,6 +3752,13 @@ function median(values) {
 
 function titleCase(text) {
   return text.replace(/\b\p{L}/gu, (c) => c.toUpperCase());
+}
+
+// Known merchants whose names really are acronyms, written in capitals;
+// every other word just gets a capital first letter ("hyra" → "Hyra").
+const MERCHANT_ACRONYMS = new Set(['ica', 'hsb', 'hbo', 'sl', 'sj', 'ul', 'kfc', 'sas', 'brf', 'kry', 'xxl', 'okq', 'mtr', 'sf', 'dn', 'svd', 'nyt', 'hm', 'cdon', 'ikea', 'tv']);
+function merchantDisplayName(norm) {
+  return norm.split(' ').map((word) => (MERCHANT_ACRONYMS.has(word) ? word.toUpperCase() : titleCase(word))).join(' ');
 }
 
 // → { active: [...], ended: [...], overlaps: [...], dismissed: [...] }
@@ -3850,15 +3824,16 @@ function detectSubscriptions(entries, todayIso = todayLocalISODate()) {
 
     const priceChange = fixed && priceStep ? { from: beforeTypical, to: last.amount } : null;
     const amount = fixed ? last.amount : typical;
-    const monthlyNative = amount * (30.44 / cycle.days);
+    const yearlyNative = amount * cycle.perYear;
+    const monthlyNative = yearlyNative / 12;
     const overdueDays = daysBetween(last.date, todayIso);
     const ended = overdueDays > cycle.days * 1.5 + 5;
 
-    // Known merchant → its name ("Spotify", short ones in capitals: "HSB");
+    // Known merchant → its name ("Spotify", "Hyra"; acronyms in capitals: "HSB");
     // a person/company paid → their name as the bank gives it; otherwise
     // the latest transaction text.
     const rawName = g.key.startsWith('m:')
-      ? (nameNorm.length <= 4 ? nameNorm.toUpperCase() : titleCase(nameNorm))
+      ? merchantDisplayName(nameNorm)
       : g.key.startsWith('cp:')
         ? (latest.counterparty || titleCase(nameNorm))
         : (latest.description || titleCase(nameNorm));
@@ -3876,7 +3851,7 @@ function detectSubscriptions(entries, todayIso = todayLocalISODate()) {
       currency: latest.amountCurrency,
       amountType: fixed ? 'fixed' : 'varies',
       monthlyUSD: convertToUSD(monthlyNative, latest.amountCurrency),
-      yearlyUSD: convertToUSD(monthlyNative * 12, latest.amountCurrency),
+      yearlyUSD: convertToUSD(yearlyNative, latest.amountCurrency),
       lastDate: last.date,
       nextDate: ended ? null : shiftDate(last.date, Math.round(cycle.days)),
       charges: charges.length,
@@ -3958,7 +3933,7 @@ function renderSubscriptions() {
 
   const insights = [
     ...overlaps.map((o) => `<li>You pay for <strong>${o.subs.length} ${escapeHtml(o.family)}</strong> services — ${o.subs.map((s) => escapeHtml(s.name)).join(', ')} — <strong>${fmtCurrency(o.subs.reduce((sum, s) => sum + s.monthlyUSD, 0), 'USD')}/month</strong> together.</li>`),
-    ...increases.map((s) => `<li><strong>${escapeHtml(s.name)}</strong> went up from ${escapeHtml(formatBankAmount(s.priceChange.from, s.currency))} to ${escapeHtml(formatBankAmount(s.priceChange.to, s.currency))} — ${fmtCurrency(convertToUSD((s.priceChange.to - s.priceChange.from) * (365.25 / s.cycle.days), s.currency), 'USD')} more per year.</li>`),
+    ...increases.map((s) => `<li><strong>${escapeHtml(s.name)}</strong> went up from ${escapeHtml(formatBankAmount(s.priceChange.from, s.currency))} to ${escapeHtml(formatBankAmount(s.priceChange.to, s.currency))} — ${fmtCurrency(convertToUSD((s.priceChange.to - s.priceChange.from) * s.cycle.perYear, s.currency), 'USD')} more per year.</li>`),
     ...(upcoming.length ? [`<li>Coming up in the next 7 days: ${upcoming.map((s) => `<strong>${escapeHtml(s.name)}</strong> ${escapeHtml(formatBankAmount(s.amount, s.currency))} ${relativeDaysLabel(s.nextDate)}`).join(', ')}.</li>`] : [])
   ];
 
@@ -4120,7 +4095,6 @@ expenseTrashEl.addEventListener('click', (event) => {
     entry.accountId = null;
   }
   if (!expenses.some((e) => e.id === entry.id)) expenses = [entry, ...expenses];
-  saveExpenses();
   syncProfileToServer();
   renderExpenseTrash();
   renderExpenses();
@@ -4864,7 +4838,6 @@ accountsList.addEventListener('click', (event) => {
 
     const accountId = saveAccountEditBtn.dataset.accountId;
     accounts = accounts.map((a) => (a.id === accountId ? { ...a, type, name, identifier, balance, annualReturn, positions: scalePositionsToBalance(a.positions, a.balance, balance), updatedAt: new Date().toISOString() } : a));
-    saveAccounts();
     syncProfileToServer();
     editingAccountId = null;
     render();
@@ -4954,7 +4927,6 @@ accountsList.addEventListener('click', (event) => {
       manualCryptoPositions = manualCryptoPositions.map((m) =>
         m.id === manualId ? { ...m, symbol, name: name || symbol, amount, value, coinId, firstReceivedDate, priceAtFirstReceived } : m
       );
-      saveManualCryptoPositions();
       syncProfileToServer();
       editingManualCryptoId = null;
       cryptoSnapshotUpdatedAt = new Date().toISOString();
@@ -5066,7 +5038,6 @@ accountsList.addEventListener('click', (event) => {
     );
     if (confirmed) {
       manualCryptoPositions = manualCryptoPositions.filter((m) => !ids.includes(m.id));
-      saveManualCryptoPositions();
       syncProfileToServer();
       refreshCryptoPortfolioCard();
     }
@@ -5078,7 +5049,6 @@ accountsList.addEventListener('click', (event) => {
     const id = deleteSaleBtn.dataset.saleId;
     if (confirm('Permanently delete this logged sale? This removes it from your Realized P&L for good.')) {
       manualCryptoSales = manualCryptoSales.filter((s) => s.id !== id);
-      saveManualCryptoSales();
       syncProfileToServer();
       refreshCryptoPortfolioCard();
     }
@@ -5183,7 +5153,6 @@ accountsList.addEventListener('click', (event) => {
         Object.keys(cryptoSources).forEach((key) => delete cryptoSources[key]);
         savedWalletAddresses.clear();
         manualCryptoPositions = [];
-        saveManualCryptoPositions();
         syncProfileToServer();
       } else if (removeBtn.dataset.id === 'avanza-group') {
         avanzaSummaries.clear();
@@ -5195,7 +5164,6 @@ accountsList.addEventListener('click', (event) => {
       }
     } else {
       accounts = accounts.filter((a) => a.id !== removeBtn.dataset.id);
-      saveAccounts();
       syncProfileToServer();
     }
     render();
@@ -5356,6 +5324,40 @@ function formatWeeklyAndMonthly(weekly) {
   return `${fmtCurrency(weekly, 'USD')}${t('budget.perWeekSuffix')} (${fmtCurrency(weeklyToMonthly(weekly), 'USD')}${t('budget.perMonthSuffix')})`;
 }
 
+// Everything the Budget tab counts within [start, end]: hand-typed entries
+// plus bank transactions (hidden ones excluded, as on the Expenses page).
+// A purchase that is both typed in and came from the bank is counted once:
+// same type, same original amount and currency, dates at most 3 days apart.
+// Matched one-to-one — each typed entry takes the closest-dated unmatched
+// bank entry, so two equal purchases still need two bank entries to cancel.
+// Matching looks 3 days past each end of the range, so a pair split across
+// the boundary still cancels.
+const BUDGET_DUPLICATE_DAYS = 3;
+function budgetEntriesWithin(start, end) {
+  const wideStart = start ? shiftDate(start, -BUDGET_DUPLICATE_DAYS) : null;
+  const wideEnd = end ? shiftDate(end, BUDGET_DUPLICATE_DAYS) : null;
+  const manual = expenses.filter((e) => isExpenseWithinPeriod(e.date, wideStart, wideEnd));
+  const live = liveExpenseEntries().filter((e) => isExpenseWithinPeriod(e.date, wideStart, wideEnd));
+  const matchedLive = new Set();
+  const dayGap = (a, b) => Math.abs(parseISODateLocal(a) - parseISODateLocal(b)) / 86400000;
+  for (const m of manual) {
+    const type = m.type === 'earning' ? 'earning' : 'expense';
+    const amount = m.amountOriginal ?? m.amount;
+    const currency = m.amountCurrency || 'USD';
+    let best = null;
+    for (const l of live) {
+      if (matchedLive.has(l) || l.type !== type || l.amountCurrency !== currency) continue;
+      if (Math.abs(l.amountOriginal - amount) > 0.005) continue;
+      const gap = dayGap(l.date, m.date);
+      if (gap > BUDGET_DUPLICATE_DAYS) continue;
+      if (!best || gap < best.gap) best = { entry: l, gap };
+    }
+    if (best) matchedLive.add(best.entry);
+  }
+  return [...manual, ...live.filter((l) => !matchedLive.has(l))]
+    .filter((e) => isExpenseWithinPeriod(e.date, start, end));
+}
+
 // Disposable income per week, the one number both solve modes compare
 // their required rate against. Tracked mode reuses the exact same period-
 // filter/day-count helpers the Expenses stats use (isExpenseWithinPeriod/
@@ -5371,10 +5373,10 @@ function computeAvailableWeekly(goal) {
   const windowMonths = goal.historyWindowMonths || 3;
   const start = monthsAgoIso(windowMonths);
   const end = todayLocalISODate();
-  const periodExpenses = expenses.filter((e) => isExpenseWithinPeriod(e.date, start, end));
+  const periodExpenses = budgetEntriesWithin(start, end);
   if (!periodExpenses.length) return { weekly: 0, insufficientData: true };
   const earningsSum = periodExpenses.filter((e) => e.type === 'earning').reduce((sum, e) => sum + e.amount, 0);
-  const expensesSum = periodExpenses.filter((e) => e.type === 'expense').reduce((sum, e) => sum + e.amount, 0);
+  const expensesSum = periodExpenses.filter((e) => e.type !== 'earning').reduce((sum, e) => sum + e.amount, 0);
   const days = expenseDayCount(periodExpenses, start, end);
   const weekly = days > 0 ? ((earningsSum - expensesSum) / days) * WEEK_DAYS : 0;
   return { weekly, insufficientData: false };
@@ -5425,8 +5427,8 @@ function renderBudgetCategoryInputs(prefill, prefillOriginal, entryCurrency) {
       const value = usd ? amountForInput(usd, prefillOriginal?.[cat.value], entryCurrency) : 0;
       return `
         <div class="budget-category-input-row">
-          <label>${categorySwatchHtml(cat)}<span>${categoryLabel(cat, 'expense')}</span></label>
-          <input type="number" step="any" min="0" data-category="${cat.value}" value="${value || ''}" />
+          <label>${categorySwatchHtml(cat)}<span>${escapeHtml(categoryLabel(cat, 'expense'))}</span></label>
+          <input type="number" step="any" min="0" data-category="${escapeHtml(cat.value)}" value="${value || ''}" />
         </div>
       `;
     })
@@ -5529,13 +5531,21 @@ function interpolateChartLine(points, day) {
   return points[points.length - 1][1];
 }
 
-const BUDGET_CHART_W = 800;
 const BUDGET_CHART_H = 260;
-// Left padding is wide enough to hold a currency-formatted Y-axis label
-// (e.g. "$2,000.00") sitting outside the plot area, right-aligned against
-// the axis line rather than overlapping the chart itself.
-const BUDGET_CHART_PAD = { left: 64, right: 14, top: 24, bottom: 34 };
-const BUDGET_CHART_PLOT_W = BUDGET_CHART_W - BUDGET_CHART_PAD.left - BUDGET_CHART_PAD.right;
+const BUDGET_CHART_PAD = { right: 14, top: 24, bottom: 34 };
+// Width and left padding are worked out on each render (see
+// layoutBudgetChart): the viewBox narrows on a phone so the labels stay a
+// readable size once the SVG is scaled down, and the left padding grows to
+// fit the widest Y-axis label instead of cutting it off.
+const budgetChart = { w: 800, left: 64, plotW: 800 - 64 - 14 };
+function layoutBudgetChart(yLabels) {
+  const wrapWidth = budgetChartSvgWrapEl.clientWidth || 800;
+  budgetChart.w = Math.round(Math.min(800, Math.max(340, wrapWidth)));
+  budgetChartLaidOutWidth = wrapWidth;
+  const widest = Math.max(0, ...yLabels.map((label) => String(label).length));
+  budgetChart.left = Math.max(48, Math.ceil(widest * 7 + 14));
+  budgetChart.plotW = budgetChart.w - budgetChart.left - BUDGET_CHART_PAD.right;
+}
 const BUDGET_CHART_PLOT_H = BUDGET_CHART_H - BUDGET_CHART_PAD.top - BUDGET_CHART_PAD.bottom;
 
 // Evenly-spaced reference points — quarters of the axis's span — rather
@@ -5559,7 +5569,20 @@ function renderBudgetChart(goal, availableWeekly, plan) {
   const data = computeBudgetChartData(goal, availableWeekly, plan);
   currentBudgetChartData = data;
 
-  const xPx = (day) => BUDGET_CHART_PAD.left + (day / data.horizonDays) * BUDGET_CHART_PLOT_W;
+  // The top tick IS the target (yMax is pinned to it, see
+  // computeBudgetChartData) — bolded instead of duplicating it with a
+  // separate "target" label floating at the same height, and (unlike the
+  // other ticks, which are fractions of the target with nothing "original"
+  // to echo) shown via the goal's own remembered entry currency so it
+  // matches the TARGET AMOUNT stat card exactly rather than a second,
+  // separately-rounded USD round trip of the same number.
+  const yTickValues = buildAxisTicks(data.yMax);
+  const yLabels = yTickValues.map((value, i) => (i === yTickValues.length - 1
+    ? formatEnteredCurrency(value, goal.targetAmountOriginal, goal.entryCurrency)
+    : fmtCurrency(value, 'USD')));
+  layoutBudgetChart(yLabels);
+
+  const xPx = (day) => budgetChart.left + (day / data.horizonDays) * budgetChart.plotW;
   const yPx = (value) => BUDGET_CHART_PAD.top + BUDGET_CHART_PLOT_H - (value / data.yMax) * BUDGET_CHART_PLOT_H;
   const axisBottom = BUDGET_CHART_H - BUDGET_CHART_PAD.bottom;
 
@@ -5567,25 +5590,20 @@ function renderBudgetChart(goal, availableWeekly, plan) {
   const pacePx = data.pacePoints.map(([d, v]) => `${xPx(d)},${yPx(v)}`).join(' ');
   const targetY = yPx(data.targetAmount);
 
-  const yTickValues = buildAxisTicks(data.yMax);
   const yTicks = yTickValues.map((value, i) => {
     const y = yPx(value);
-    // The top tick IS the target (yMax is pinned to it, see
-    // computeBudgetChartData) — bolded instead of duplicating it with a
-    // separate "target" label floating at the same height, and (unlike the
-    // other ticks, which are fractions of the target with nothing "original"
-    // to echo) shown via the goal's own remembered entry currency so it
-    // matches the TARGET AMOUNT stat card exactly rather than a second,
-    // separately-rounded USD round trip of the same number.
     const isTarget = i === yTickValues.length - 1;
-    const label = isTarget ? formatEnteredCurrency(value, goal.targetAmountOriginal, goal.entryCurrency) : fmtCurrency(value, 'USD');
+    const label = yLabels[i];
     return `
-      <line x1="${BUDGET_CHART_PAD.left - 5}" y1="${y}" x2="${BUDGET_CHART_PAD.left}" y2="${y}" class="budget-chart-tick" />
-      <text x="${BUDGET_CHART_PAD.left - 9}" y="${y + 3}" text-anchor="end" class="budget-chart-axis-label${isTarget ? ' budget-chart-target-label' : ''}">${label}</text>
+      <line x1="${budgetChart.left - 5}" y1="${y}" x2="${budgetChart.left}" y2="${y}" class="budget-chart-tick" />
+      <text x="${budgetChart.left - 9}" y="${y + 3}" text-anchor="end" class="budget-chart-axis-label${isTarget ? ' budget-chart-target-label' : ''}">${label}</text>
     `;
   }).join('');
 
-  const xTickDays = buildAxisTicks(data.horizonDays);
+  const allXTickDays = buildAxisTicks(data.horizonDays);
+  const xTickDays = budgetChart.w < 600
+    ? allXTickDays.filter((_, i) => i === 0 || i === Math.floor(allXTickDays.length / 2) || i === allXTickDays.length - 1)
+    : allXTickDays;
   const xTicks = xTickDays.map((day) => {
     const x = xPx(day);
     const isFirst = day === xTickDays[0];
@@ -5599,23 +5617,34 @@ function renderBudgetChart(goal, availableWeekly, plan) {
   }).join('');
 
   budgetChartSvgWrapEl.innerHTML = `
-    <svg viewBox="0 0 ${BUDGET_CHART_W} ${BUDGET_CHART_H}" class="budget-chart-svg" id="budget-chart-svg">
-      <line x1="${BUDGET_CHART_PAD.left}" y1="${targetY}" x2="${BUDGET_CHART_W - BUDGET_CHART_PAD.right}" y2="${targetY}" class="budget-chart-target-guide" />
+    <svg viewBox="0 0 ${budgetChart.w} ${BUDGET_CHART_H}" class="budget-chart-svg" id="budget-chart-svg">
+      <line x1="${budgetChart.left}" y1="${targetY}" x2="${budgetChart.w - BUDGET_CHART_PAD.right}" y2="${targetY}" class="budget-chart-target-guide" />
       <polyline points="${pacePx}" class="budget-chart-line budget-chart-line-pace" />
       <polyline points="${neededPx}" class="budget-chart-line budget-chart-line-needed" />
-      <line x1="${BUDGET_CHART_PAD.left}" y1="${BUDGET_CHART_PAD.top}" x2="${BUDGET_CHART_PAD.left}" y2="${axisBottom}" class="budget-chart-axis-line" />
-      <line x1="${BUDGET_CHART_PAD.left}" y1="${axisBottom}" x2="${BUDGET_CHART_W - BUDGET_CHART_PAD.right}" y2="${axisBottom}" class="budget-chart-axis-line" />
+      <line x1="${budgetChart.left}" y1="${BUDGET_CHART_PAD.top}" x2="${budgetChart.left}" y2="${axisBottom}" class="budget-chart-axis-line" />
+      <line x1="${budgetChart.left}" y1="${axisBottom}" x2="${budgetChart.w - BUDGET_CHART_PAD.right}" y2="${axisBottom}" class="budget-chart-axis-line" />
       ${yTicks}
       ${xTicks}
       <line id="budget-chart-hover-guide" class="budget-chart-hover-guide" x1="0" y1="${BUDGET_CHART_PAD.top}" x2="0" y2="${axisBottom}" style="display:none" />
       <circle id="budget-chart-dot-needed" class="budget-chart-dot budget-chart-dot-needed" r="3.5" style="display:none" />
       <circle id="budget-chart-dot-pace" class="budget-chart-dot budget-chart-dot-pace" r="3.5" style="display:none" />
-      <rect id="budget-chart-overlay" x="${BUDGET_CHART_PAD.left}" y="0" width="${BUDGET_CHART_PLOT_W}" height="${BUDGET_CHART_H}" fill="transparent" />
+      <rect id="budget-chart-overlay" x="${budgetChart.left}" y="0" width="${budgetChart.plotW}" height="${BUDGET_CHART_H}" fill="transparent" />
     </svg>
   `;
 
   budgetChartWrapEl.style.display = '';
 }
+
+// Re-lays the chart out (labels, width) when its box gets noticeably wider
+// or narrower — e.g. a phone turned sideways.
+let budgetChartLaidOutWidth = 0;
+window.addEventListener('resize', () => {
+  if (pageBudget.style.display === 'none' || !currentBudgetChartData) return;
+  const width = budgetChartSvgWrapEl.clientWidth;
+  if (!width || Math.abs(width - budgetChartLaidOutWidth) < 40) return;
+  budgetChartLaidOutWidth = width;
+  previewBudget();
+});
 
 function hideBudgetChartHover() {
   budgetChartTooltipEl.style.display = 'none';
@@ -5636,15 +5665,15 @@ budgetChartSvgWrapEl.addEventListener('mousemove', (event) => {
   if (!currentBudgetChartData || !svg || !event.target.closest('#budget-chart-overlay')) return;
 
   const rect = svg.getBoundingClientRect();
-  const scaleX = BUDGET_CHART_W / rect.width;
+  const scaleX = budgetChart.w / rect.width;
   const viewBoxX = (event.clientX - rect.left) * scaleX;
-  const fraction = Math.max(0, Math.min(1, (viewBoxX - BUDGET_CHART_PAD.left) / BUDGET_CHART_PLOT_W));
+  const fraction = Math.max(0, Math.min(1, (viewBoxX - budgetChart.left) / budgetChart.plotW));
   const day = fraction * currentBudgetChartData.horizonDays;
 
   const neededValue = interpolateChartLine(currentBudgetChartData.neededPoints, day);
   const paceValue = interpolateChartLine(currentBudgetChartData.pacePoints, day);
   const dateIso = addDaysIso(currentBudgetChartData.todayIso, day);
-  const xPx = BUDGET_CHART_PAD.left + fraction * BUDGET_CHART_PLOT_W;
+  const xPx = budgetChart.left + fraction * budgetChart.plotW;
   const yPx = (value) => BUDGET_CHART_PAD.top + BUDGET_CHART_PLOT_H - (value / currentBudgetChartData.yMax) * BUDGET_CHART_PLOT_H;
 
   const guide = budgetChartSvgWrapEl.querySelector('#budget-chart-hover-guide');
@@ -5676,7 +5705,7 @@ budgetChartSvgWrapEl.addEventListener('mouseleave', hideBudgetChartHover);
 // time, saved or not-yet-saved.
 function renderBudgetResults(goal) {
   budgetResultsHeadingEl.textContent = goal.name
-    ? t('budget.resultsHeadingNamed').replace('{name}', goal.name)
+    ? t('budget.resultsHeadingNamed').replace('{name}', () => goal.name)
     : t('budget.resultsHeading');
 
   const hasGoal = goal.targetAmount > 0;
@@ -5735,9 +5764,9 @@ function previewBudget() {
 function renderBudgetGoalTabs() {
   const tabsHtml = budgetGoals
     .map((g, i) => `
-      <button type="button" class="budget-goal-tab${g.id === selectedBudgetGoalId ? ' active' : ''}" data-goal-id="${g.id}">
-        <span>${g.name || t('budget.unnamedGoal').replace('{n}', i + 1)}</span>
-        <span class="budget-goal-tab-remove" data-remove-goal-id="${g.id}" title="${t('budget.removeGoalTitle')}">×</span>
+      <button type="button" class="budget-goal-tab${g.id === selectedBudgetGoalId ? ' active' : ''}" data-goal-id="${escapeHtml(g.id)}">
+        <span>${g.name ? escapeHtml(g.name) : t('budget.unnamedGoal').replace('{n}', i + 1)}</span>
+        <span class="budget-goal-tab-remove" data-remove-goal-id="${escapeHtml(g.id)}" title="${t('budget.removeGoalTitle')}">×</span>
       </button>
     `)
     .join('');
@@ -5789,11 +5818,13 @@ function renderBudget() {
   budgetDeadlineTrigger.querySelector('.edit-field-date-trigger-label').textContent = formatDatePickerDisplay(goal.deadline || '');
   budgetContributionAmountInput.value = goal.contributionAmount ? amountForInput(goal.contributionAmount, goal.contributionAmountOriginal, goal.entryCurrency) : '';
   budgetContributionPeriodSelect.value = goal.contributionPeriod || 'week';
+  refreshCustomSelect(budgetContributionPeriodSelect);
 
   setBudgetToggleActive(budgetSourceToggle, 'source', goal.dataSource);
   budgetHistoryFieldEl.style.display = goal.dataSource === 'manual' ? 'none' : '';
   budgetManualFieldsEl.style.display = goal.dataSource === 'manual' ? '' : 'none';
   budgetHistoryWindowSelect.value = String(goal.historyWindowMonths || 3);
+  refreshCustomSelect(budgetHistoryWindowSelect);
   budgetManualIncomeInput.value = goal.manualIncome ? amountForInput(goal.manualIncome, goal.manualIncomeOriginal, goal.entryCurrency) : '';
   renderBudgetCategoryInputs(goal.manualCategoryBudget, goal.manualCategoryBudgetOriginal, goal.entryCurrency);
 
@@ -5866,8 +5897,8 @@ function getCurrentMonthBounds() {
 function discretionarySpendFor(start, end) {
   const byCategory = new Map();
   let total = 0;
-  expenses
-    .filter((e) => e.type === 'expense' && isExpenseWithinPeriod(e.date, start, end))
+  budgetEntriesWithin(start, end)
+    .filter((e) => e.type !== 'earning')
     .forEach((e) => {
       if (getCategoryImportance(e.category) > 2) return;
       total += e.amount;
@@ -5877,7 +5908,7 @@ function discretionarySpendFor(start, end) {
   const catMap = categoryMapForType('expense');
   const breakdown = [...byCategory.entries()]
     .sort((a, b) => b[1] - a[1])
-    .map(([value, amount]) => `${categoryLabel(catMap.get(value) || catMap.get('other'), 'expense')} (${fmtCurrency(amount, 'USD')})`)
+    .map(([value, amount]) => `${escapeHtml(categoryLabel(catMap.get(value) || catMap.get('other'), 'expense'))} (${fmtCurrency(amount, 'USD')})`)
     .join(', ');
 
   return { total, breakdown };
@@ -5901,14 +5932,14 @@ function renderBudgetSuggestions() {
     if (week.total > 0 && week.total < month.total) {
       lines.push(`<p class="budget-suggestions-line">${t('budget.discretionaryWeekLine')
         .replace('{amount}', fmtCurrency(week.total, 'USD'))
-        .replace('{breakdown}', week.breakdown)}</p>`);
+        .replace('{breakdown}', () => week.breakdown)}</p>`);
       lines.push(`<p class="budget-suggestions-line">${t('budget.discretionaryMonthLine')
         .replace('{amount}', fmtCurrency(month.total, 'USD'))
-        .replace('{breakdown}', month.breakdown)}</p>`);
+        .replace('{breakdown}', () => month.breakdown)}</p>`);
     } else {
       lines.push(`<p class="budget-suggestions-line">${t('budget.discretionaryLine')
         .replace('{amount}', fmtCurrency(month.total, 'USD'))
-        .replace('{breakdown}', month.breakdown)}</p>`);
+        .replace('{breakdown}', () => month.breakdown)}</p>`);
     }
 
     if (!budgetGoals.length) {
@@ -5919,7 +5950,7 @@ function renderBudgetSuggestions() {
         const pct = Math.min(100, (month.total / g.targetAmount) * 100);
         lines.push(`<p class="budget-suggestions-goal-line">${t('budget.goalComparisonLine')
           .replace('{pct}', pct < 1 ? pct.toFixed(2) : pct.toFixed(1))
-          .replace('{name}', g.name || t('budget.unnamedGoal').replace('{n}', i + 1))
+          .replace('{name}', () => (g.name ? escapeHtml(g.name) : t('budget.unnamedGoal').replace('{n}', i + 1)))
           .replace('{target}', formatEnteredCurrency(g.targetAmount, g.targetAmountOriginal, g.entryCurrency))}</p>`);
       });
     }
@@ -6054,20 +6085,6 @@ accountsList.addEventListener('change', (event) => {
   card.querySelector('.edit-annual-return-wrap').style.display = ANNUAL_RETURN_TYPES.includes(typeSelect.value) ? '' : 'none';
 });
 
-function loadAccounts() {
-  const raw = localStorage.getItem(STORAGE_KEY);
-  if (!raw) return defaultAccounts;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return defaultAccounts;
-  }
-}
-
-function saveAccounts() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(accounts));
-}
-
 // Applies a signed USD delta (positive for an earning, negative for an
 // expense) to one manually-added account's balance — used when a daily
 // expense/earning entry is linked to an account instead of just being logged
@@ -6083,40 +6100,15 @@ function applyAccountBalanceDelta(accountId, deltaUSD) {
       ? { ...a, balance: newBalance, positions: scalePositionsToBalance(a.positions, a.balance, newBalance), updatedAt: new Date().toISOString() }
       : a
   );
-  saveAccounts();
 }
 
 // Manually-added coins (see the "Coin symbol"/"Amount of coins" fields in
 // the manual-entry form) — stored separately from `accounts` because they
 // don't render as their own card; they're merged straight into the Crypto
 // Portfolio card's position list, same as on-chain coins.
-function loadManualCryptoPositions() {
-  try {
-    return JSON.parse(localStorage.getItem(MANUAL_CRYPTO_KEY) || '[]');
-  } catch {
-    return [];
-  }
-}
-
-function saveManualCryptoPositions() {
-  localStorage.setItem(MANUAL_CRYPTO_KEY, JSON.stringify(manualCryptoPositions));
-}
-
 // Manually-logged crypto sales (see the "Log a crypto sale" form) — closed
 // trades, kept separate from manualCryptoPositions since they represent an
 // exit rather than a current holding.
-function loadManualCryptoSales() {
-  try {
-    return JSON.parse(localStorage.getItem(MANUAL_CRYPTO_SALES_KEY) || '[]');
-  } catch {
-    return [];
-  }
-}
-
-function saveManualCryptoSales() {
-  localStorage.setItem(MANUAL_CRYPTO_SALES_KEY, JSON.stringify(manualCryptoSales));
-}
-
 // Every currency amount in the app funnels through this, so the decimals/
 // separator settings apply everywhere uniformly instead of each formatter
 // hardcoding its own fraction-digit count.
@@ -6161,7 +6153,7 @@ function assetIconHtml(symbol) {
   const src = `https://assets.coincap.io/assets/icons/${encodeURIComponent(sym.toLowerCase())}@2x.png`;
   return `
     <span class="asset-icon" style="--asset-icon-color:${color}">
-      <span class="asset-icon-fallback">${initial}</span>
+      <span class="asset-icon-fallback">${escapeHtml(initial)}</span>
       <img src="${src}" alt="" loading="lazy" onerror="this.remove()" />
     </span>
   `;
@@ -6237,8 +6229,8 @@ function amountForInput(usdAmount, originalAmount, originalCurrency) {
 function renderCard(spec) {
   const expanded = expandedIds.has(spec.id);
   return `
-    <article class="account-card${excludedCardIds.has(spec.id) ? ' excluded' : ''}" data-card-id="${spec.id}">
-      <div class="account-card-header" data-toggle-id="${spec.id}">
+    <article class="account-card${excludedCardIds.has(spec.id) ? ' excluded' : ''}" data-card-id="${escapeHtml(spec.id)}">
+      <div class="account-card-header" data-toggle-id="${escapeHtml(spec.id)}">
         <span class="drag-handle" title="Drag to reorder">&#8942;&#8942;</span>
         <div class="account-card-title">
           <div class="account-card-title-main">
@@ -6268,7 +6260,7 @@ function renderCard(spec) {
         <span class="account-card-footer-actions">
           ${spec.reconnectAction ? `<button class="link-btn reconnect-btn" data-reconnect="${spec.reconnectAction}" type="button" title="${spec.reconnectTitle || 'Refreshing Avanza data requires logging in again'}">${spec.reconnectLabel || t('common.refresh')}</button>` : ''}
           ${spec.editId ? `
-            <button class="edit-btn" data-edit-id="${spec.editId}" title="Edit this account">
+            <button class="edit-btn" data-edit-id="${escapeHtml(spec.editId)}" title="Edit this account">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                 <path d="M4 20h4l10.5-10.5a2.83 2.83 0 0 0-4-4L4 16v4Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
                 <path d="M13.5 6.5l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
@@ -6276,7 +6268,7 @@ function renderCard(spec) {
             </button>
           ` : ''}
           ${spec.removeId ? `
-            <button class="remove-btn" data-id="${spec.removeId}" data-kind="${spec.removeKind}" title="${t('common.remove')}">
+            <button class="remove-btn" data-id="${escapeHtml(spec.removeId)}" data-kind="${escapeHtml(spec.removeKind)}" title="${t('common.remove')}">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                 <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
               </svg>
@@ -6384,13 +6376,13 @@ function linkedExpensesHtml(accountId) {
       const type = e.type === 'earning' ? 'earning' : 'expense';
       const catMap = categoryMapForType(type);
       const cat = catMap.get(e.category) || catMap.get('other');
-      const label = categoryLabel(cat, type);
+      const label = escapeHtml(categoryLabel(cat, type));
       const dateLabel = parseISODateLocal(e.date).toLocaleDateString('en-US', { dateStyle: 'medium' });
       const amountLabel = `${type === 'earning' ? '+' : '-'}${formatCurrency(e.amount)}`;
       return `
         <li class="linked-expense-row">
           ${categorySwatchHtml(cat)}
-          <span class="linked-expense-desc">${e.description || label}</span>
+          <span class="linked-expense-desc">${e.description ? escapeHtml(e.description) : label}</span>
           <span class="meta">${dateLabel}</span>
           <span class="linked-expense-amount ${type === 'earning' ? 'gain' : 'loss'}">${amountLabel}</span>
         </li>
@@ -6404,7 +6396,7 @@ function linkedExpensesHtml(accountId) {
     <div class="linked-expenses">
       <div class="linked-expenses-heading">
         <h4>${t('card.linkedExpenses')}</h4>
-        <button class="link-btn" type="button" data-action="view-account-expenses" data-account-id="${accountId}">${t('card.viewAllExpenses')}</button>
+        <button class="link-btn" type="button" data-action="view-account-expenses" data-account-id="${escapeHtml(accountId)}">${t('card.viewAllExpenses')}</button>
       </div>
       ${recent.length
         ? `<ul class="linked-expenses-list">${rowsHtml}</ul>`
@@ -6425,8 +6417,8 @@ function manualAccountCardSpec(account) {
           .map(
             (position) => `
               <li>
-                <span class="asset-name">${assetIconHtml(position.symbol)}${position.symbol}</span>
-                <span>${maskIfPrivate(position.amount)} &middot; ${formatCurrency(position.value)}</span>
+                <span class="asset-name">${assetIconHtml(position.symbol)}${escapeHtml(position.symbol)}</span>
+                <span>${escapeHtml(maskIfPrivate(position.amount))} &middot; ${formatCurrency(position.value)}</span>
               </li>
             `
           )
@@ -6441,7 +6433,7 @@ function manualAccountCardSpec(account) {
     id: account.id,
     title: escapeHtml(account.name),
     icon: accountTypeIconHtml(account.type),
-    meta: account.identifier,
+    meta: escapeHtml(account.identifier),
     badgeLabel: account.type,
     headlineValue: formatCurrency(account.balance),
     headlineSub: dailyReturn != null ? `${dailyReturn >= 0 ? '+' : ''}${fmtCurrency(dailyReturn, 'USD')}/day` : null,
@@ -6467,11 +6459,11 @@ function manualAccountCardSpec(account) {
 function renderAccountEditCard(account) {
   const isBroker = account.type === 'broker';
   return `
-    <article class="account-card account-card-edit" data-card-id="${account.id}">
+    <article class="account-card account-card-edit" data-card-id="${escapeHtml(account.id)}">
       <div class="account-edit-fields account-form">
         <label>
           ${t('common.displayName')}
-          <input type="text" class="edit-field-name" value="${account.name || ''}" />
+          <input type="text" class="edit-field-name" value="${escapeHtml(account.name || '')}" />
         </label>
         <label>
           ${t('edit.accountType')}
@@ -6486,7 +6478,7 @@ function renderAccountEditCard(account) {
         </label>
         <label class="edit-identifier-wrap" style="display:${isBroker ? '' : 'none'}">
           ${t('edit.walletId')}
-          <input type="text" class="edit-field-identifier" value="${account.identifier || ''}" />
+          <input type="text" class="edit-field-identifier" value="${escapeHtml(account.identifier || '')}" />
         </label>
         <label>
           ${t('common.balance')} (${displayCurrency})
@@ -6497,7 +6489,7 @@ function renderAccountEditCard(account) {
           <input type="number" step="any" class="edit-field-annual-return" value="${account.annualReturn ?? ''}" />
         </label>
         <div class="account-edit-actions">
-          <button type="button" class="save-account-edit-btn" data-account-id="${account.id}">${t('edit.saveChanges')}</button>
+          <button type="button" class="save-account-edit-btn" data-account-id="${escapeHtml(account.id)}">${t('edit.saveChanges')}</button>
           <button type="button" class="cancel-account-edit-btn">${t('edit.cancel')}</button>
         </div>
       </div>
@@ -6557,7 +6549,6 @@ function render() {
   const accrued = accrueAccountGrowth(accounts);
   if (accrued.changed) {
     accounts = accrued.accounts;
-    saveAccounts();
     syncProfileToServer();
   }
 }
@@ -6756,7 +6747,7 @@ function upsertLiveAccount(spec, { autoExpand = true, scrollTo = true } = {}) {
   render();
 
   if (scrollTo) {
-    document.querySelector(`[data-toggle-id="${spec.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    document.querySelector(`[data-toggle-id="${CSS.escape(spec.id)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 }
 
@@ -7237,9 +7228,9 @@ function renderPositionRows(positions, { mainLabel, mainValue, fields, getId, ge
         return `
           <div class="position-row position-row-editing">
             <div class="position-row-main">
-              <span class="asset-name">${assetIconHtml(pos.symbol)}${pos.symbol} <span class="meta">${pos.name}</span></span>
+              <span class="asset-name">${assetIconHtml(pos.symbol)}${escapeHtml(pos.symbol)} <span class="meta">${escapeHtml(pos.name)}</span></span>
               <span class="position-row-main-right">
-                <button class="save-date-edit-btn" data-position-id="${dateEditId}" title="${t('edit.saveChanges')}">
+                <button class="save-date-edit-btn" data-position-id="${escapeHtml(dateEditId)}" title="${t('edit.saveChanges')}">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                     <path d="M4 12.5l5 5L20 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
                   </svg>
@@ -7297,11 +7288,11 @@ function renderPositionRows(positions, { mainLabel, mainValue, fields, getId, ge
           <div class="position-row position-row-editing">
             <div class="position-row-main">
               <span class="asset-name-edit">
-                <input type="text" class="edit-field-symbol" value="${pos.symbol || ''}" placeholder="Symbol" maxlength="12" />
-                <input type="text" class="edit-field-name" value="${pos.name || ''}" placeholder="Display name" />
+                <input type="text" class="edit-field-symbol" value="${escapeHtml(pos.symbol || '')}" placeholder="Symbol" maxlength="12" />
+                <input type="text" class="edit-field-name" value="${escapeHtml(pos.name || '')}" placeholder="Display name" />
               </span>
               <span class="position-row-main-right">
-                <button class="save-crypto-edit-btn" data-manual-id="${editManualId}" title="Save changes">
+                <button class="save-crypto-edit-btn" data-manual-id="${escapeHtml(editManualId)}" title="Save changes">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                     <path d="M4 12.5l5 5L20 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
                   </svg>
@@ -7320,7 +7311,7 @@ function renderPositionRows(positions, { mainLabel, mainValue, fields, getId, ge
               </div>
               <div class="detail-item">
                 <span class="detail-label">First Received</span>
-                <button type="button" class="edit-field-date-trigger" data-date="${pos.firstReceivedDate || ''}" data-max="${todayIso}">
+                <button type="button" class="edit-field-date-trigger" data-date="${escapeHtml(pos.firstReceivedDate || '')}" data-max="${todayIso}">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                     <rect x="3" y="5" width="18" height="16" rx="2" stroke="currentColor" stroke-width="2" />
                     <path d="M3 10h18M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
@@ -7353,7 +7344,7 @@ function renderPositionRows(positions, { mainLabel, mainValue, fields, getId, ge
             <span class="asset-name">${mainLabel(pos)}</span>
             <span class="position-row-main-right">
               ${editManualId ? `
-                <button class="position-edit-btn" data-edit-manual-id="${editManualId}" title="Edit this manually-added asset">
+                <button class="position-edit-btn" data-edit-manual-id="${escapeHtml(editManualId)}" title="Edit this manually-added asset">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                     <path d="M4 20h4l10.5-10.5a2.83 2.83 0 0 0-4-4L4 16v4Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
                     <path d="M13.5 6.5l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
@@ -7361,13 +7352,13 @@ function renderPositionRows(positions, { mainLabel, mainValue, fields, getId, ge
                 </button>
               ` : ''}
               ${manualIds.length ? `
-                <button class="position-delete-btn" data-delete-manual-ids="${manualIds.join(',')}" title="Delete this manually-added asset from your account">
+                <button class="position-delete-btn" data-delete-manual-ids="${escapeHtml(manualIds.join(','))}" title="Delete this manually-added asset from your account">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                     <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
                   </svg>
                 </button>
               ` : ''}
-              ${getId ? `<button class="position-hide-btn" data-hide-id="${getId(pos)}" title="Hide this position">&times;</button>` : ''}
+              ${getId ? `<button class="position-hide-btn" data-hide-id="${escapeHtml(getId(pos))}" title="Hide this position">&times;</button>` : ''}
               <span class="position-value">${mainValue(pos)}</span>
             </span>
           </div>
@@ -7602,9 +7593,9 @@ function buildCryptoRealizedSectionHtml(sales) {
       return `
         <div class="position-row">
           <div class="position-row-main">
-            <span class="asset-name">${assetIconHtml(sale.symbol)}${sale.symbol}</span>
+            <span class="asset-name">${assetIconHtml(sale.symbol)}${escapeHtml(sale.symbol)}</span>
             <span class="position-row-main-right">
-              <button class="position-delete-btn crypto-sale-delete-btn" data-sale-id="${sale.id}" title="Delete this logged sale">
+              <button class="position-delete-btn crypto-sale-delete-btn" data-sale-id="${escapeHtml(sale.id)}" title="Delete this logged sale">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                   <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
                 </svg>
@@ -7613,8 +7604,8 @@ function buildCryptoRealizedSectionHtml(sales) {
             </span>
           </div>
           <div class="position-row-details">
-            <div class="detail-item"><span class="detail-label">${t('stat.soldDate')}</span><span>${sale.soldDate}</span></div>
-            <div class="detail-item"><span class="detail-label">${t('stat.shares')}</span><span>${sale.volume}</span></div>
+            <div class="detail-item"><span class="detail-label">${t('stat.soldDate')}</span><span>${escapeHtml(sale.soldDate)}</span></div>
+            <div class="detail-item"><span class="detail-label">${t('stat.shares')}</span><span>${escapeHtml(sale.volume)}</span></div>
             <div class="detail-item"><span class="detail-label">${t('stat.avgBuyPrice')}</span><span>${fmtUSD(sale.buyPrice)}</span></div>
             <div class="detail-item"><span class="detail-label">${t('stat.sellPrice')}</span><span>${fmtUSD(sale.sellPrice)}</span></div>
             <div class="detail-item"><span class="detail-label">${t('stat.change')}</span><span class="${gainClass(realizedPnlPercent)}">${fmtPct(realizedPnlPercent)}</span></div>
@@ -7713,7 +7704,7 @@ function buildCryptoPortfolioCardSpec() {
       const symbol = pos.kind === 'staked-sol' ? 'SOL' : pos.symbol;
       const label = pos.kind === 'staked-sol'
         ? `SOL <span class="meta">staked</span>${badge}`
-        : `${pos.symbol} <span class="meta">${pos.name}</span>${badge}`;
+        : `${escapeHtml(pos.symbol)} <span class="meta">${escapeHtml(pos.name)}</span>${badge}`;
       return `${assetIconHtml(symbol)}${label}`;
     },
     mainValue: (pos) => (pos.currentValue != null ? fmtUSD(pos.currentValue) : 'N/A'),
@@ -7740,7 +7731,7 @@ function buildCryptoPortfolioCardSpec() {
         value: (p) => {
           if (p.firstReceivedDate) return p.firstReceivedDate;
           const id = getDateEditId(p);
-          return id ? `<button type="button" class="set-date-btn" data-position-id="${id}">${t('common.setDate')}</button>` : 'N/A';
+          return id ? `<button type="button" class="set-date-btn" data-position-id="${escapeHtml(id)}">${t('common.setDate')}</button>` : 'N/A';
         }
       },
       { label: t('stat.currentPrice'), value: (p) => fmtUSD(p.currentPrice) },
@@ -7771,7 +7762,7 @@ function buildCryptoPortfolioCardSpec() {
     ? `
       <div class="wallet-addresses">
         ${sourcesWithAddress
-          .map((source) => `<span class="wallet-address" title="${source.address}">${shortId(source.address)}</span>`)
+          .map((source) => `<span class="wallet-address" title="${escapeHtml(source.address)}">${escapeHtml(shortId(source.address))}</span>`)
           .join('')}
       </div>
     `
@@ -8185,11 +8176,11 @@ function buildRealizedPnlSectionHtml(closedPositions) {
   if (!closedPositions || !closedPositions.length) return '';
 
   const rowsHtml = renderPositionRows(closedPositions, {
-    mainLabel: (pos) => `${assetIconHtml(pos.name)}${pos.name}`,
+    mainLabel: (pos) => `${assetIconHtml(pos.name)}${escapeHtml(pos.name)}`,
     mainValue: (pos) => `<span class="${gainClass(pos.realizedPnl)}">${pos.realizedPnl != null ? fmtCurrency(pos.realizedPnl, pos.currency) : 'N/A'}</span>`,
     fields: [
-      { label: t('stat.soldDate'), value: (pos) => pos.soldDate || 'N/A' },
-      { label: t('stat.shares'), value: (pos) => pos.volume },
+      { label: t('stat.soldDate'), value: (pos) => escapeHtml(pos.soldDate || 'N/A') },
+      { label: t('stat.shares'), value: (pos) => escapeHtml(pos.volume) },
       { label: t('stat.avgBuyPrice'), value: (pos) => (pos.avgBuyPrice != null ? fmtCurrency(pos.avgBuyPrice, pos.currency) : 'N/A') },
       { label: t('stat.sellPrice'), value: (pos) => (pos.sellPrice != null ? fmtCurrency(pos.sellPrice, pos.currency) : 'N/A') },
       { label: t('stat.change'), value: (pos) => fmtPct(pos.realizedPnlPercent), className: (pos) => gainClass(pos.realizedPnlPercent) }
@@ -8242,11 +8233,11 @@ function buildAvanzaAccountSectionHtml({ account, positions, summary, closedPosi
   const sortedPositions = [...positions].sort((a, b) => (b.currentValue ?? -Infinity) - (a.currentValue ?? -Infinity));
 
   const rowsHtml = renderPositionRows(sortedPositions, {
-    mainLabel: (pos) => `${assetIconHtml(pos.name)}${pos.name}`,
+    mainLabel: (pos) => `${assetIconHtml(pos.name)}${escapeHtml(pos.name)}`,
     mainValue: (pos) => fmtCurrency(pos.currentValue, pos.currency),
     fields: [
-      { label: t('stat.shares'), value: (pos) => pos.volume },
-      { label: t('stat.firstBuy'), value: (pos) => pos.firstPurchaseDate || 'N/A' },
+      { label: t('stat.shares'), value: (pos) => escapeHtml(pos.volume) },
+      { label: t('stat.firstBuy'), value: (pos) => escapeHtml(pos.firstPurchaseDate || 'N/A') },
       { label: t('stat.avgBuyPrice'), value: (pos) => (pos.avgBuyPrice != null ? fmtCurrency(pos.avgBuyPrice, pos.currency) : 'N/A') },
       { label: t('stat.currentPrice'), value: (pos) => fmtCurrency(pos.currentPrice, pos.currency) },
       { label: t('stat.change'), value: (pos) => fmtPct(pos.gainPercent), className: (pos) => gainClass(pos.gainPercent) },
@@ -8262,8 +8253,8 @@ function buildAvanzaAccountSectionHtml({ account, positions, summary, closedPosi
     <div class="avanza-account-section">
       <div class="avanza-account-section-header">
         <div class="avanza-account-title">
-          <h4>${account.name}</h4>
-          <span class="meta">${account.type}</span>
+          <h4>${escapeHtml(account.name)}</h4>
+          <span class="meta">${escapeHtml(account.type)}</span>
         </div>
         <span class="position-value">${fmtCurrency(summary.totalCurrentValue)}</span>
       </div>
@@ -8461,7 +8452,7 @@ function buildPaypalCardSpec() {
         .map(
           (b) => `
             <li>
-              <span>${b.currency}</span>
+              <span>${escapeHtml(b.currency)}</span>
               <span>${fmtCurrency(Number(b.total_balance?.value || 0), b.currency)}</span>
             </li>
           `
@@ -8474,7 +8465,7 @@ function buildPaypalCardSpec() {
     id: 'paypal-account',
     title: t('card.paypal'),
     icon: accountTypeIconHtml('paypal'),
-    meta: paypalSnapshot.accountId || '',
+    meta: escapeHtml(paypalSnapshot.accountId || ''),
     badgeLabel: 'paypal · live',
     headlineValue: fmtCurrency(totalUSD, 'USD'),
     detailHtml,
@@ -8572,6 +8563,22 @@ let openbankBanksLoadedFor = null;
 // outside (the bank), so they're escaped before going into any innerHTML.
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// For colors put into a style attribute: only a plain #hex color passes
+// (custom category colors come from the vault or a restored backup).
+function safeCssColor(value) {
+  return /^#[0-9a-f]{3,8}$/i.test(String(value ?? '')) ? value : '#8a8a8a';
+}
+
+// For links and images from outside data (news): only http(s) URLs.
+function safeUrl(value) {
+  try {
+    const url = new URL(String(value ?? ''), location.href);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '';
+  } catch {
+    return '';
+  }
 }
 
 {
@@ -9148,7 +9155,6 @@ function cardRenameInfo(cardId) {
         if (!name) return; // a manual account always needs a name
         manual.name = name;
         manual.updatedAt = new Date().toISOString();
-        saveAccounts();
       },
       rerender: render
     };
@@ -9323,8 +9329,8 @@ function renderBankConnectionList() {
           <div class="meta">${statusText}</div>
         </div>
         <div class="openbank-connection-actions">
-          <button type="button" class="avanza-btn" data-openbank-update="${conn.id}" title="Approve with your bank to fetch the latest data">Update</button>
-          <button type="button" class="avanza-btn avanza-btn-secondary" data-openbank-disconnect="${conn.id}">Remove</button>
+          <button type="button" class="avanza-btn" data-openbank-update="${escapeHtml(conn.id)}" title="Approve with your bank to fetch the latest data">Update</button>
+          <button type="button" class="avanza-btn avanza-btn-secondary" data-openbank-disconnect="${escapeHtml(conn.id)}">Remove</button>
         </div>
       </li>
     `;
@@ -9363,7 +9369,11 @@ function refreshBankCards() {
     renderLiveExpensePanel();
     renderExpenses();
   }
-  if (pageBudget.style.display !== 'none') renderSubscriptions();
+  if (pageBudget.style.display !== 'none') {
+    renderSubscriptions();
+    previewBudget();
+    renderBudgetSuggestions();
+  }
 }
 
 // ── Vault gate ───────────────────────────────────────────────────────────────
@@ -9573,7 +9583,9 @@ async function syncProfileToServer() {
       bankConnections,
       liveExpenseSettings,
       deletedExpenses,
-      cardNames
+      cardNames,
+      costBasisOverrides: { ...costBasisOverrides },
+      hiddenPositionIds: [...hiddenPositionIds]
     });
   } catch (err) {
     // Best-effort, same as the old server-sync version — local state still
@@ -9617,22 +9629,22 @@ async function refreshManualCryptoPrices() {
 async function loadProfileAndRestore() {
   const profile = await Vault.loadAllFields();
   cardNames = profile.cardNames && typeof profile.cardNames === 'object' ? profile.cardNames : {};
+  // First, before anything below can save them back: the crypto lists.
+  Object.keys(costBasisOverrides).forEach((key) => delete costBasisOverrides[key]);
+  Object.assign(costBasisOverrides, profile.costBasisOverrides && typeof profile.costBasisOverrides === 'object' ? profile.costBasisOverrides : {});
+  hiddenPositionIds.clear();
+  (profile.hiddenPositionIds || []).forEach((id) => hiddenPositionIds.add(id));
+  await moveLegacyCryptoListsIntoVault();
 
   const accrued = accrueAccountGrowth(profile.accounts || []);
   accounts = accrued.accounts;
-  saveAccounts();
   manualCryptoPositions = profile.manualCryptoPositions || [];
   await refreshManualCryptoPrices();
-  saveManualCryptoPositions();
   manualCryptoSales = profile.manualCryptoSales || [];
-  saveManualCryptoSales();
   if (manualCryptoPositions.length) cryptoSnapshotUpdatedAt = new Date().toISOString();
   expenses = profile.expenses || [];
-  saveExpenses();
   customExpenseCategories = profile.customExpenseCategories || [];
-  saveCustomExpenseCategories();
   hiddenExpenseCategories = new Set(profile.hiddenExpenseCategories || []);
-  saveHiddenExpenseCategories();
   renderExpenseCategoryOptions(expenseFormType);
   renderExpenses();
   // A vault saved before multiple goals existed has its one goal under the
@@ -9728,6 +9740,30 @@ async function loadProfileAndRestore() {
   syncProfileToServer();
 }
 
+// One-time move for browsers that used an older version: the crypto
+// cost-basis and hidden-coin lists used to live only in plain localStorage.
+// Merged into the vault copy, saved, and only then erased from plain text.
+async function moveLegacyCryptoListsIntoVault() {
+  let legacyCostBasis = null;
+  let legacyHidden = null;
+  try { legacyCostBasis = JSON.parse(localStorage.getItem(COST_BASIS_KEY) || 'null'); } catch {}
+  try { legacyHidden = JSON.parse(localStorage.getItem(HIDDEN_POSITIONS_KEY) || 'null'); } catch {}
+  if (legacyCostBasis === null && legacyHidden === null) return;
+  if (legacyCostBasis && typeof legacyCostBasis === 'object') {
+    for (const [id, value] of Object.entries(legacyCostBasis)) {
+      if (!(id in costBasisOverrides)) costBasisOverrides[id] = value;
+    }
+  }
+  if (Array.isArray(legacyHidden)) legacyHidden.forEach((id) => hiddenPositionIds.add(id));
+  try {
+    await Vault.saveFields({ costBasisOverrides: { ...costBasisOverrides }, hiddenPositionIds: [...hiddenPositionIds] });
+    localStorage.removeItem(COST_BASIS_KEY);
+    localStorage.removeItem(HIDDEN_POSITIONS_KEY);
+  } catch (err) {
+    console.error('Vault save failed:', err); // plain copy kept; retried next unlock
+  }
+}
+
 // Resets every mutable data variable to empty — shared by "create a fresh
 // vault" and "lock the vault", both of which need the dashboard to show
 // nothing rather than whatever the previous vault/session had in memory.
@@ -9741,14 +9777,14 @@ function resetDashboardState() {
   liveExpenseSettings = normalizeLiveSettings(null);
   deletedExpenses = [];
   cardNames = {};
+  customExpenseCategories = [];
+  hiddenExpenseCategories = new Set();
+  Object.keys(costBasisOverrides).forEach((key) => delete costBasisOverrides[key]);
+  hiddenPositionIds.clear();
   renderExpenseTrash();
   renderBankConnectionList();
   savedWalletAddresses.clear();
   Object.keys(cryptoSources).forEach((key) => delete cryptoSources[key]);
-  saveAccounts();
-  saveManualCryptoPositions();
-  saveManualCryptoSales();
-  saveExpenses();
 }
 
 unlockForm.addEventListener('submit', (event) => {
@@ -9833,13 +9869,16 @@ restoreBackupFile.addEventListener('change', () => {
   restoreBackupFile.value = '';
 });
 
-logoutBtn.addEventListener('click', () => {
-  Vault.lockVault();
-  resetDashboardState();
-  render();
-  unlockForm.reset();
-  setGateView('unlock');
-  showGate();
+// Lock = finish pending vault writes, forget the key, then reload the page,
+// so no decrypted data is left in memory or in the page itself. The reload
+// drops any query string (e.g. a bank's return parameters).
+logoutBtn.addEventListener('click', async () => {
+  logoutBtn.disabled = true;
+  try {
+    await Vault.lockVault();
+  } finally {
+    location.replace(location.pathname);
+  }
 });
 
 // ── Portfolio news ───────────────────────────────────────────────────────────
@@ -9977,7 +10016,7 @@ function renderNewsSortMenu() {
       : t(newsSortOrder === 'oldest' ? 'news.sortOldest' : newsSortOrder === 'asset' ? 'news.sortAsset' : 'news.sortNewest');
 
   const subItemsHtml = options.length
-    ? options.map((o) => `<li data-value="asset:${o.key}" class="${currentValue === `asset:${o.key}` ? 'selected' : ''}">${o.label}</li>`).join('')
+    ? options.map((o) => `<li data-value="asset:${escapeHtml(o.key)}" class="${currentValue === `asset:${o.key}` ? 'selected' : ''}">${escapeHtml(o.label)}</li>`).join('')
     : `<li class="news-sort-submenu-empty">${t('news.assetFilterAll')}</li>`;
 
   newsSortMenuEl.innerHTML = `
@@ -10291,25 +10330,30 @@ function newsItemHtml(item) {
   const badge = item.assetSymbol || item.assetName
     || (item.assetType === 'crypto' ? t('news.cryptoBadge') : '')
     || (item.assetType === 'market' ? t('news.marketBadge') : '');
-  const thumb = item.imageUrl
-    ? `<img class="news-item-thumb" src="${item.imageUrl}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'news-item-thumb news-item-thumb-fallback',textContent:'${(badge || '?').slice(0, 1)}'}))" />`
-    : `<span class="news-item-thumb news-item-thumb-fallback">${(badge || '?').slice(0, 1)}</span>`;
+  // The fallback letter rides in a data attribute, never inside the inline
+  // handler's code, so a news badge can't inject script.
+  const fallbackLetter = escapeHtml((badge || '?').slice(0, 1));
+  const imageUrl = safeUrl(item.imageUrl);
+  const articleUrl = safeUrl(item.url);
+  const thumb = imageUrl
+    ? `<img class="news-item-thumb" src="${escapeHtml(imageUrl)}" alt="" loading="lazy" data-fallback="${fallbackLetter}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'news-item-thumb news-item-thumb-fallback',textContent:this.dataset.fallback}))" />`
+    : `<span class="news-item-thumb news-item-thumb-fallback">${fallbackLetter}</span>`;
   const snippet = item.summary || '';
 
   return `
-    <article class="news-item ${expanded ? 'expanded' : ''}" data-news-id="${item.id}">
+    <article class="news-item ${expanded ? 'expanded' : ''}" data-news-id="${escapeHtml(item.id)}">
       <div class="news-item-header">
         ${thumb}
         <div class="news-item-meta">
-          ${badge ? `<span class="news-item-badge">${badge}</span>` : ''}
-          <span class="news-item-source">${item.source} &middot; ${newsTimeAgo(item.publishedAt)}</span>
+          ${badge ? `<span class="news-item-badge">${escapeHtml(badge)}</span>` : ''}
+          <span class="news-item-source">${escapeHtml(item.source)} &middot; ${newsTimeAgo(item.publishedAt)}</span>
         </div>
       </div>
-      <h3 class="news-item-title">${item.title}</h3>
+      <h3 class="news-item-title">${escapeHtml(item.title)}</h3>
       ${
         expanded
-          ? `<p class="news-item-summary">${snippet || t('news.noSummary')}</p><a class="news-item-link" href="${item.url}" target="_blank" rel="noopener">${t('news.readFull')} &#8599;</a>`
-          : `<p class="news-item-snippet">${snippet.slice(0, 130)}${snippet.length > 130 ? '…' : ''}</p>`
+          ? `<p class="news-item-summary">${snippet ? escapeHtml(snippet) : t('news.noSummary')}</p>${articleUrl ? `<a class="news-item-link" href="${escapeHtml(articleUrl)}" target="_blank" rel="noopener">${t('news.readFull')} &#8599;</a>` : ''}`
+          : `<p class="news-item-snippet">${escapeHtml(snippet.slice(0, 130))}${snippet.length > 130 ? '…' : ''}</p>`
       }
     </article>
   `;
