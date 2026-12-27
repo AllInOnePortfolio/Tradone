@@ -1122,12 +1122,6 @@ function tPositionsHidden(n) {
   return `${n} position${n === 1 ? '' : 's'} hidden`;
 }
 
-function tMoreLinkedExpenses(n) {
-  if (currentLanguage === 'ru') return `+ ещё ${n} старше 7 дней — смотреть все на странице «Расходы»`;
-  if (currentLanguage === 'zh') return `另有 ${n} 笔 7 天前的记录 —— 前往支出页面查看全部`;
-  return `+${n} more from before that — view all on the Expenses page`;
-}
-
 function tCoverageLabel(known, total) {
   if (currentLanguage === 'ru') return ` (известно для ${known} из ${total})`;
   if (currentLanguage === 'zh') return `（${total} 个持仓中 ${known} 个已知）`;
@@ -1596,18 +1590,16 @@ const pageSettings = document.getElementById('page-settings');
 // corner rather than sitting in the pill row), so it gets its own "active"
 // state toggled in lockstep with the in-nav buttons instead of sharing their
 // event-delegation container.
-// Which data set the Expenses page is showing: 'manual' (the entries typed
-// in on the Expenses tab) or 'live' (the Live expenses tab — the same page,
-// built from connected bank accounts' transactions instead; see
-// liveExpenseEntries). Every Expenses-page renderer reads its entries
-// through activeExpenseEntries(), so both tabs share one implementation.
-let expensesMode = 'manual';
+// Which data set the Expenses page is showing. Only 'live' (built from
+// connected bank accounts' transactions, see liveExpenseEntries) is
+// reachable now: the hand-typed "Expenses" tab was removed. Every
+// Expenses-page renderer reads its entries through activeExpenseEntries().
+let expensesMode = 'live';
 
 function goToPage(page) {
   appNav.querySelectorAll('.app-nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.page === page));
   settingsGearBtn.classList.toggle('active', page === 'settings');
-  const onExpenses = page === 'expenses' || page === 'expenses-live';
-  if (onExpenses) expensesMode = page === 'expenses-live' ? 'live' : 'manual';
+  const onExpenses = page === 'expenses-live';
   pagePortfolio.style.display = page === 'portfolio' ? '' : 'none';
   pageExpenses.style.display = onExpenses ? '' : 'none';
   pageBudget.style.display = page === 'budget' ? '' : 'none';
@@ -5093,12 +5085,6 @@ accountsList.addEventListener('click', (event) => {
     return;
   }
 
-  const viewAccountExpensesBtn = event.target.closest('[data-action="view-account-expenses"]');
-  if (viewAccountExpensesBtn) {
-    goToPage('expenses');
-    return;
-  }
-
   const reconnectBtn = event.target.closest('.reconnect-btn[data-reconnect="avanza"]');
   if (reconnectBtn) {
     newAccountType.value = 'broker';
@@ -6343,69 +6329,6 @@ function accrueAccountGrowth(accountsList) {
   return { accounts: next, changed };
 }
 
-// A brief, most-recent-first look at the expenses/earnings linked to this
-// account (see the "Account (optional)" field on the Expenses page's add
-// form) — same idea as expanding the crypto card to see its positions,
-// except this works for any account type an expense happens to be linked
-// to, not just whichever one someone's daily spending is tracked against.
-// Scoped to a rolling 7-day window rather than a flat count so the card
-// stays a quick "what happened recently" glance — anything older is still
-// just a click away via the link into the full Expenses page.
-const LINKED_EXPENSES_WINDOW_DAYS = 7;
-function linkedExpensesHtml(accountId) {
-  const allLinked = expenses
-    .filter((e) => e.accountId === accountId)
-    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-
-  if (!allLinked.length) {
-    return `
-      <div class="linked-expenses">
-        <h4 class="linked-expenses-heading">${t('card.linkedExpenses')}</h4>
-        <p class="avanza-note">${t('card.noLinkedExpenses')}</p>
-      </div>
-    `;
-  }
-
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - LINKED_EXPENSES_WINDOW_DAYS);
-  const cutoffISO = cutoff.toISOString().slice(0, 10);
-  const recent = allLinked.filter((e) => e.date >= cutoffISO);
-
-  const rowsHtml = recent
-    .map((e) => {
-      const type = e.type === 'earning' ? 'earning' : 'expense';
-      const catMap = categoryMapForType(type);
-      const cat = catMap.get(e.category) || catMap.get('other');
-      const label = escapeHtml(categoryLabel(cat, type));
-      const dateLabel = parseISODateLocal(e.date).toLocaleDateString('en-US', { dateStyle: 'medium' });
-      const amountLabel = `${type === 'earning' ? '+' : '-'}${formatCurrency(e.amount)}`;
-      return `
-        <li class="linked-expense-row">
-          ${categorySwatchHtml(cat)}
-          <span class="linked-expense-desc">${e.description ? escapeHtml(e.description) : label}</span>
-          <span class="meta">${dateLabel}</span>
-          <span class="linked-expense-amount ${type === 'earning' ? 'gain' : 'loss'}">${amountLabel}</span>
-        </li>
-      `;
-    })
-    .join('');
-
-  const olderCount = allLinked.length - recent.length;
-
-  return `
-    <div class="linked-expenses">
-      <div class="linked-expenses-heading">
-        <h4>${t('card.linkedExpenses')}</h4>
-        <button class="link-btn" type="button" data-action="view-account-expenses" data-account-id="${escapeHtml(accountId)}">${t('card.viewAllExpenses')}</button>
-      </div>
-      ${recent.length
-        ? `<ul class="linked-expenses-list">${rowsHtml}</ul>`
-        : `<p class="avanza-note">${t('card.noRecentLinkedExpenses')}</p>`}
-      ${olderCount > 0 ? `<p class="avanza-note">${tMoreLinkedExpenses(olderCount)}</p>` : ''}
-    </div>
-  `;
-}
-
 function manualAccountCardSpec(account) {
   // Newly-created accounts start with no positions at all — a flat account
   // (bank/savings/investment/etc.) is just a balance, it never had a real
@@ -6438,7 +6361,7 @@ function manualAccountCardSpec(account) {
     headlineValue: formatCurrency(account.balance),
     headlineSub: dailyReturn != null ? `${dailyReturn >= 0 ? '+' : ''}${fmtCurrency(dailyReturn, 'USD')}/day` : null,
     headlineSubClass: gainClass(dailyReturn),
-    detailHtml: positionsHtml + linkedExpensesHtml(account.id),
+    detailHtml: positionsHtml,
     // Legacy accounts saved before this field existed have no updatedAt —
     // falls back to the old static label rather than showing a bogus date.
     footerNote: account.updatedAt ? `${t('common.lastUpdated')} ${formatLastUpdated(account.updatedAt)}` : t('card.trackedPosition'),
@@ -9642,7 +9565,12 @@ async function loadProfileAndRestore() {
   await refreshManualCryptoPrices();
   manualCryptoSales = profile.manualCryptoSales || [];
   if (manualCryptoPositions.length) cryptoSnapshotUpdatedAt = new Date().toISOString();
-  expenses = profile.expenses || [];
+  // Hand-typed expenses are gone along with their tab: any still in the
+  // vault (and their recently-deleted bin) are erased on this unlock.
+  expenses = [];
+  if ((profile.expenses || []).length || (profile.deletedExpenses || []).length) {
+    await Vault.saveFields({ expenses: [], deletedExpenses: [] });
+  }
   customExpenseCategories = profile.customExpenseCategories || [];
   hiddenExpenseCategories = new Set(profile.hiddenExpenseCategories || []);
   renderExpenseCategoryOptions(expenseFormType);
@@ -9687,8 +9615,7 @@ async function loadProfileAndRestore() {
 
   bankConnections = Array.isArray(profile.bankConnections) ? profile.bankConnections : [];
   liveExpenseSettings = normalizeLiveSettings(profile.liveExpenseSettings);
-  deletedExpenses = Array.isArray(profile.deletedExpenses) ? profile.deletedExpenses : [];
-  pruneDeletedExpenses();
+  deletedExpenses = [];
   renderExpenseTrash();
   refreshBankCards();
 
