@@ -4485,7 +4485,7 @@ body {
   white-space: normal;
   overflow: visible;
   text-overflow: clip;
-  overflow-wrap: break-word;
+  overflow-wrap: normal;
   font-size: clamp(0.92rem, 0.8rem + 0.4vw, 1.05rem);
   line-height: 1.25;
 }
@@ -4498,6 +4498,47 @@ body {
 
 .form-panel > .account-form {
   margin-bottom: 18px;
+}
+/* Crypto card: pencil next to each coin's Initial Cost, and the field it
+   opens (see startCryptoCostEdit in app.js). */
+.crypto-cost-edit-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #a8888d;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.crypto-cost-edit-btn:hover,
+.crypto-cost-edit-btn:focus-visible {
+  color: #fbbf24;
+  background: rgba(217, 119, 6, 0.12);
+}
+
+.crypto-cost-input {
+  width: 100%;
+  max-width: 150px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(249, 115, 22, 0.6);
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+/* Coin rows: the name next to the symbol ("Combined · 2 sources") wraps
+   between words, not inside them (.account-card .meta breaks anywhere for
+   wallet addresses). */
+.position-row .asset-name .meta {
+  word-break: normal;
+  overflow-wrap: normal;
 }
 
 

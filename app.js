@@ -5004,7 +5004,7 @@ accountsList.addEventListener('click', (event) => {
         needsManualPurchasePrice = true;
       }
 
-      costBasisOverrides[positionId] = { firstReceivedDate, priceAtFirstReceived };
+      costBasisOverrides[positionId] = { ...costBasisOverrides[positionId], firstReceivedDate, priceAtFirstReceived };
       saveCostBasisOverrides();
 
       editingDateOnlyId = null;
@@ -5064,6 +5064,12 @@ accountsList.addEventListener('click', (event) => {
     if (cryptoSaleForm.style.display === 'none') cryptoSaleToggleBtn.click();
     cryptoSaleForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
     cryptoSaleSymbolInput.focus();
+    return;
+  }
+
+  const costEditBtn = event.target.closest('.crypto-cost-edit-btn[data-cost-members]');
+  if (costEditBtn) {
+    startCryptoCostEdit(costEditBtn);
     return;
   }
 
@@ -7357,14 +7363,23 @@ function withRecomputedGain(pos, priceAtFirstReceived) {
 //    (re)save it to the cache so it's available as that fallback later.
 //  - the chain found no date at all — fall back entirely to a date+price the
 //    user set by hand via "Set date" (see the .set-date-btn handler below).
+// On top of all that, a cost the user typed in by hand (the pencil next to
+// Cost, see saveCryptoCostByHand) is stored as `userPrice` — a price per
+// coin — and always wins over the automatic figure, while the automatic one
+// is still remembered underneath for when the by-hand cost is cleared.
 function applyCostBasisOverride(pos) {
   const id = cryptoPositionId(pos);
   const cached = costBasisOverrides[id] ?? costBasisOverrides[legacyCryptoPositionId(pos)];
+  const automatic = applyAutomaticCostBasis(pos, id, cached);
+  if (cached?.userPrice == null) return automatic;
+  return { ...withRecomputedGain(automatic, cached.userPrice), costSetByHand: true };
+}
 
+function applyAutomaticCostBasis(pos, id, cached) {
   if (pos.firstReceivedDate) {
     if (pos.priceAtFirstReceived != null) {
       if (!cached || cached.firstReceivedDate !== pos.firstReceivedDate || cached.priceAtFirstReceived !== pos.priceAtFirstReceived) {
-        costBasisOverrides[id] = { firstReceivedDate: pos.firstReceivedDate, priceAtFirstReceived: pos.priceAtFirstReceived };
+        costBasisOverrides[id] = { ...cached, firstReceivedDate: pos.firstReceivedDate, priceAtFirstReceived: pos.priceAtFirstReceived };
         saveCostBasisOverrides();
       }
       return pos;
@@ -7377,6 +7392,110 @@ function applyCostBasisOverride(pos) {
   if (!cached) return pos;
   const withDate = { ...pos, firstReceivedDate: cached.firstReceivedDate };
   return cached.priceAtFirstReceived != null ? withRecomputedGain(withDate, cached.priceAtFirstReceived) : withDate;
+}
+
+// ── Cost set by hand ────────────────────────────────────────────────────────
+// Every coin row shows what it cost in total, with a pencil to type in what
+// was actually paid. That total becomes a price per coin (total ÷ balance),
+// so P&L, Change and the card's Cost/Gain/Return all follow from it. A
+// merged row's cost is spread over its sources by balance. Wallet coins keep
+// it in costBasisOverrides (`userPrice`); hand-added coins in their own
+// priceAtFirstReceived. Saving an empty field goes back to automatic.
+
+// "w:<position id>" for a wallet coin, "m:<manual id>" for a hand-added one.
+function cryptoCostMemberKeys(pos) {
+  const members = pos.kind === 'merged' ? pos.breakdown : [pos];
+  return members.map((p) => (p.kind === 'manual' ? `m:${p.manualId}` : `w:${cryptoPositionId(p)}`));
+}
+
+function cryptoCostFieldHtml(pos) {
+  const cost = pos.gainAbsolute != null && pos.currentValue != null ? pos.currentValue - pos.gainAbsolute : null;
+  const members = pos.kind === 'merged' ? pos.breakdown : [pos];
+  const byHand = members.some((p) => p.costSetByHand);
+  return `<span class="crypto-cost-value" data-cost-usd="${cost ?? ''}">${cost != null ? fmtUSD(cost) : 'N/A'}</span>`
+    + (byHand ? ' <span class="meta" title="Cost typed in by you">(yours)</span>' : '')
+    + ` <button type="button" class="crypto-cost-edit-btn" data-cost-members="${escapeHtml(cryptoCostMemberKeys(pos).join('|'))}" title="Edit what you paid for this coin in total" aria-label="Edit cost">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M4 20h4l10.5-10.5a2.83 2.83 0 0 0-4-4L4 16v4Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>`;
+}
+
+// totalCostUSD null = clear the by-hand cost (back to the automatic one).
+function saveCryptoCostByHand(memberKeys, totalCostUSD) {
+  const walletPositions = Object.values(cryptoSources).flatMap((source) => source.positions || []);
+  const members = memberKeys.map((key) => {
+    if (key.startsWith('m:')) {
+      const manual = manualCryptoPositions.find((m) => m.id === key.slice(2));
+      return manual ? { key, balance: Number(manual.amount) || 0 } : null;
+    }
+    const pos = walletPositions.find((p) => cryptoPositionId(p) === key.slice(2));
+    return pos ? { key, balance: Number(pos.balance) || 0 } : null;
+  }).filter(Boolean);
+  const totalBalance = members.reduce((sum, m) => sum + m.balance, 0);
+  if (totalCostUSD != null && !(totalBalance > 0)) {
+    alert("This coin's balance is 0, so a cost can't be spread over it.");
+    return;
+  }
+  const pricePerCoin = totalCostUSD == null ? null : totalCostUSD / totalBalance;
+  let manualChanged = false;
+  for (const { key } of members) {
+    if (key.startsWith('m:')) {
+      const id = key.slice(2);
+      manualCryptoPositions = manualCryptoPositions.map((m) => (m.id === id ? { ...m, priceAtFirstReceived: pricePerCoin } : m));
+      manualChanged = true;
+    } else {
+      const id = key.slice(2);
+      const next = { ...costBasisOverrides[id] };
+      if (pricePerCoin == null) delete next.userPrice;
+      else next.userPrice = pricePerCoin;
+      costBasisOverrides[id] = next;
+    }
+  }
+  saveCostBasisOverrides();
+  if (manualChanged) syncProfileToServer();
+  cryptoSnapshotUpdatedAt = new Date().toISOString();
+  refreshCryptoPortfolioCard();
+}
+
+// Swaps the cost for a field right in the row: Enter or leaving it saves,
+// Escape cancels. Typed in the display currency, stored in USD.
+function startCryptoCostEdit(btn) {
+  const item = btn.closest('.detail-item');
+  const valueEl = item?.querySelector('.crypto-cost-value');
+  if (!item || !valueEl || item.querySelector('.crypto-cost-input')) return;
+  const memberKeys = btn.dataset.costMembers.split('|').filter(Boolean);
+  const currentUSD = valueEl.dataset.costUsd === '' ? null : Number(valueEl.dataset.costUsd);
+  const holder = valueEl.parentElement;
+  holder.innerHTML = '';
+  const input = document.createElement('input');
+  input.type = 'number';
+  input.step = 'any';
+  input.min = '0';
+  input.className = 'crypto-cost-input';
+  input.placeholder = `Total paid (${displayCurrency})`;
+  input.title = 'What you paid for this coin in total. Leave empty to go back to the automatic cost.';
+  if (currentUSD != null) input.value = String(Math.round(convertToDisplayCurrency(currentUSD, 'USD') * 100) / 100);
+  holder.appendChild(input);
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = (save) => {
+    if (done) return;
+    done = true;
+    if (!save) { refreshCryptoPortfolioCard(); return; }
+    const raw = input.value.trim();
+    if (raw === '') { saveCryptoCostByHand(memberKeys, null); return; }
+    const typed = Number(raw);
+    if (!Number.isFinite(typed) || typed < 0) { refreshCryptoPortfolioCard(); return; }
+    saveCryptoCostByHand(memberKeys, convertToUSD(typed, displayCurrency));
+  };
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') { event.preventDefault(); finish(true); }
+    else if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+  input.addEventListener('click', (event) => event.stopPropagation());
 }
 
 // Offers the "Set date" row action only for a position the chain couldn't
@@ -7657,6 +7776,7 @@ function buildCryptoPortfolioCardSpec() {
           return id ? `<button type="button" class="set-date-btn" data-position-id="${escapeHtml(id)}">${t('common.setDate')}</button>` : 'N/A';
         }
       },
+      { label: t('stat.cost'), value: cryptoCostFieldHtml },
       { label: t('stat.currentPrice'), value: (p) => fmtUSD(p.currentPrice) },
       {
         label: t('stat.unrealizedPnl'),
